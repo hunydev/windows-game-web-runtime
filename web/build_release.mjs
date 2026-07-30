@@ -31,8 +31,14 @@ const vendorFiles = [
   ["node_modules/spessasynth_core/dist/index.js", "vendor/spessasynth_core/index.js"],
   ["node_modules/spessasynth_lib/dist/index.js", "vendor/spessasynth_lib/index.js"],
 ];
+const noticeFile = "third_party/THIRD_PARTY_NOTICES.txt";
 const licenseFiles = [
   ["node_modules/spessasynth_core/LICENSE", "licenses/Apache-2.0.txt"],
+  ["third_party/licenses/bincode-MIT.txt", "licenses/bincode-MIT.txt"],
+  ["third_party/licenses/generic-array-MIT.txt", "licenses/generic-array-MIT.txt"],
+  ["third_party/licenses/memchr-Unlicense.txt", "licenses/memchr-Unlicense.txt"],
+  ["third_party/licenses/unicode-ident-Unicode-3.0.txt", "licenses/unicode-ident-Unicode-3.0.txt"],
+  ["third_party/licenses/zmij-MIT.txt", "licenses/zmij-MIT.txt"],
 ];
 
 for (const name of [...firstPartyFiles, ...staticFiles, "service_worker.js"]) {
@@ -44,6 +50,7 @@ for (const [name] of vendorFiles) {
 for (const [name] of licenseFiles) {
   await assertFile(path.join(here, name), `third-party license input missing: ${name}`);
 }
+await assertFile(path.join(here, noticeFile), `third-party notice input missing: ${noticeFile}`);
 
 const buildId = await computeBuildId();
 await rm(dist, { recursive: true, force: true });
@@ -64,6 +71,7 @@ for (const [sourceName, targetName] of vendorFiles) {
 for (const [sourceName, targetName] of licenseFiles) {
   await copyReleaseFile(sourceName, targetName);
 }
+await copyReleaseFile(noticeFile, "THIRD_PARTY_NOTICES.txt");
 
 const sourceHtml = await readFile(path.join(here, "index.html"), "utf8");
 const releaseHtml = sourceHtml
@@ -100,20 +108,6 @@ const serviceWorker = (await readFile(path.join(here, "service_worker.js"), "utf
 await writeText("service-worker.js", serviceWorker);
 
 await writeText("release-version.json", `${JSON.stringify({ buildId })}\n`);
-await writeText(
-  "THIRD_PARTY_NOTICES.txt",
-  [
-    "Windows Game Web Runtime third-party notices",
-    "",
-    "- spessasynth_lib 4.3.8, copyright spessasus: Apache-2.0",
-    "- spessasynth_core 4.3.12, copyright spessasus: Apache-2.0",
-    "- Full license text: licenses/Apache-2.0.txt",
-    "",
-    "No game executable, resource, music, image, logo, or soundfont is distributed.",
-    "User-selected files remain inside the browser and are not uploaded.",
-    "",
-  ].join("\n"),
-);
 await writeText(
   "_headers",
   [
@@ -174,7 +168,9 @@ async function computeBuildId() {
     ...firstPartyFiles,
     ...staticFiles,
     "service_worker.js",
+    noticeFile,
     ...vendorFiles.map(([name]) => name),
+    ...licenseFiles.map(([name]) => name),
   ].sort();
   for (const name of names) {
     hash.update(name);

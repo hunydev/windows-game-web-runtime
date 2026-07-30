@@ -53,6 +53,20 @@ for (const relative of tracked) {
 
 const dist = path.join(root, "web", "dist");
 if ((await stat(dist).catch(() => null))?.isDirectory()) {
+  const requiredReleaseNotices = [
+    "THIRD_PARTY_NOTICES.txt",
+    "licenses/Apache-2.0.txt",
+    "licenses/bincode-MIT.txt",
+    "licenses/generic-array-MIT.txt",
+    "licenses/memchr-Unlicense.txt",
+    "licenses/unicode-ident-Unicode-3.0.txt",
+    "licenses/zmij-MIT.txt",
+  ];
+  for (const relative of requiredReleaseNotices) {
+    if (!(await stat(path.join(dist, relative)).catch(() => null))?.isFile()) {
+      failures.push(`required third-party notice missing from release: ${relative}`);
+    }
+  }
   for (const file of await listFiles(dist)) {
     const relative = path.relative(dist, file).replaceAll(path.sep, "/");
     checkName(relative, "release");
