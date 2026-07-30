@@ -1,7 +1,7 @@
 # 데이터 흐름
 
 ```text
-사용자 파일 선택기
+사용자 파일·폴더 선택기
         │ File.arrayBuffer()
         ▼
 브라우저 메인 스레드 ── structured clone ──▶ 브라우저 Worker/WASM

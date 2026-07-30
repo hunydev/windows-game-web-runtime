@@ -11,6 +11,7 @@ import { createNavigationGuard } from "./navigation_guard.js";
 import { browserCodeToVirtualKey, createCompatibilityRuntime } from "./runtime.js?protocol=runtime-worker-v2";
 import { createCompatibilityWorkerRuntime } from "./runtime_client.js?protocol=runtime-worker-v2";
 import { buildStopDetail, decodeIndirectControlTransfer } from "./debug_triage.js";
+import { readLocalRuntimeFiles } from "./local_file_selection.js";
 
 const screenPanel = document.getElementById("screen-panel");
 const pauseOverlay = document.getElementById("pause-overlay");
@@ -571,75 +572,52 @@ function createLocalOnlyUsageObserver() {
 }
 
 function waitForLocalRuntimeFiles() {
-  const input = document.getElementById("runtime-files-input");
+  const fileInput = document.getElementById("runtime-files-input");
+  const folderInput = document.getElementById("runtime-folder-input");
   const status = document.getElementById("local-file-status");
-  if (!input) {
-    return Promise.reject(new Error("로컬 파일 선택 입력을 찾을 수 없습니다."));
+  const inputs = [fileInput, folderInput].filter(Boolean);
+  if (inputs.length !== 2) {
+    return Promise.reject(new Error("로컬 파일 또는 폴더 선택 입력을 찾을 수 없습니다."));
   }
-  input.disabled = false;
+  setLocalFileInputsDisabled(inputs, false);
   setStartProgress({
     percent: 4,
-    label: "로컬 파일 선택 대기 중",
+    label: "로컬 파일 또는 폴더 선택 대기 중",
     detail: "필요한 파일은 서버로 보내지 않고 이 브라우저 탭 안에서만 읽습니다.",
   });
   return new Promise((resolve) => {
-    input.addEventListener("change", async () => {
-      const files = [...(input.files ?? [])];
-      input.value = "";
-      try {
-        const selection = await readLocalRuntimeFiles(files);
-        input.disabled = true;
+    for (const input of inputs) {
+      input.addEventListener("change", async () => {
+        const files = [...(input.files ?? [])];
+        const sourceLabel = input === folderInput ? "폴더" : "선택 항목";
+        input.value = "";
         if (status) {
-          status.textContent = "필수 파일 4개를 브라우저 메모리에서 확인했습니다.";
-          status.dataset.state = "ready";
+          status.textContent = `${sourceLabel}의 로컬 파일을 확인하고 있습니다.`;
+          status.dataset.state = "waiting";
         }
-        resolve(selection);
-      } catch (error) {
-        if (status) {
-          status.textContent = String(error?.message ?? error);
-          status.dataset.state = "error";
+        try {
+          const selection = await readLocalRuntimeFiles(files);
+          setLocalFileInputsDisabled(inputs, true);
+          if (status) {
+            status.textContent = `${sourceLabel}에서 필수 파일 4개를 브라우저 메모리로 읽었습니다.`;
+            status.dataset.state = "ready";
+          }
+          resolve(selection);
+        } catch (error) {
+          if (status) {
+            status.textContent = String(error?.message ?? error);
+            status.dataset.state = "error";
+          }
         }
-      }
-    });
+      });
+    }
   });
 }
 
-async function readLocalRuntimeFiles(files) {
-  const byExtension = new Map();
-  for (const file of files) {
-    const extension = file.name.toLowerCase().match(/\.[a-z0-9]+$/)?.[0] ?? "";
-    if (![".exe", ".fld", ".wlk", ".mlk", ".sf2"].includes(extension)) {
-      continue;
-    }
-    if (byExtension.has(extension)) {
-      throw new Error(`${extension} 파일은 하나만 선택해 주세요.`);
-    }
-    if (file.size <= 0 || file.size > 256 * 1024 * 1024) {
-      throw new Error(`${extension} 파일 크기를 처리할 수 없습니다.`);
-    }
-    byExtension.set(extension, file);
+function setLocalFileInputsDisabled(inputs, disabled) {
+  for (const input of inputs) {
+    input.disabled = disabled;
   }
-  const missing = [".exe", ".fld", ".wlk", ".mlk"].filter(
-    (extension) => !byExtension.has(extension),
-  );
-  if (missing.length) {
-    throw new Error(`필수 형식이 빠졌습니다: ${missing.join(", ")}`);
-  }
-  const [executable, fieldData, pcmData, midiData, soundFont] = await Promise.all([
-    readLocalFile(byExtension.get(".exe")),
-    readLocalFile(byExtension.get(".fld")),
-    readLocalFile(byExtension.get(".wlk")),
-    readLocalFile(byExtension.get(".mlk")),
-    byExtension.has(".sf2") ? readLocalFile(byExtension.get(".sf2")) : null,
-  ]);
-  return {
-    runtimeAssets: { executable, fieldData, pcmData, midiData },
-    soundFont,
-  };
-}
-
-async function readLocalFile(file) {
-  return new Uint8Array(await file.arrayBuffer());
 }
 
 function sampleColors(rgba) {

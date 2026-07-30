@@ -18,6 +18,7 @@ const firstPartyFiles = [
   "navigation_guard.js",
   "audio.js",
   "debug_triage.js",
+  "local_file_selection.js",
 ];
 const staticFiles = [
   "index.html",

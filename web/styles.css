@@ -299,8 +299,15 @@ canvas {
   clip-path: inset(50%);
 }
 
+.local-file-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
 .local-file-button {
   display: inline-flex;
+  align-items: center;
   justify-content: center;
   padding: 0.75rem 1rem;
   border-radius: 0.55rem;
@@ -329,6 +336,12 @@ canvas {
 
 .local-file-picker output[data-state="error"] {
   color: #fca5a5;
+}
+
+@media (max-width: 520px) {
+  .local-file-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .start-policy-list {

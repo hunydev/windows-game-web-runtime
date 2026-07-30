@@ -38,5 +38,6 @@ jobs:
         working-directory: web
         run: |
           npm ci
+          npm test
           npm run build:release
           npm run verify:boundary

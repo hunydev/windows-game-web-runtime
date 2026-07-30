@@ -80,17 +80,35 @@
               <li>세이브와 자동 복구 데이터는 이 브라우저의 로컬 저장소에만 보관됩니다.</li>
             </ul>
             <div class="local-file-picker">
-              <label class="local-file-button" for="runtime-files-input">로컬 파일 선택</label>
+              <div class="local-file-actions">
+                <label class="local-file-button" for="runtime-files-input">파일 선택</label>
+                <label class="local-file-button" for="runtime-folder-input">폴더 선택</label>
+              </div>
               <input
                 id="runtime-files-input"
                 type="file"
                 accept=".exe,.fld,.wlk,.mlk,.sf2"
                 multiple
+                aria-describedby="runtime-files-help local-file-status"
                 disabled
               >
-              <p>필수 형식: EXE, FLD, WLK, MLK · 선택 형식: SF2</p>
+              <input
+                id="runtime-folder-input"
+                type="file"
+                accept=".exe,.fld,.wlk,.mlk,.sf2"
+                webkitdirectory
+                directory
+                multiple
+                aria-label="로컬 폴더 선택"
+                aria-describedby="runtime-files-help local-file-status"
+                disabled
+              >
+              <p id="runtime-files-help">
+                필수 형식: EXE, FLD, WLK, MLK · 선택 형식: SF2<br>
+                폴더 선택은 하위 폴더를 포함해 지원 형식만 브라우저에서 읽습니다.
+              </p>
               <output id="local-file-status" data-state="waiting" aria-live="polite">
-                파일을 선택해 주세요.
+                파일 여러 개 또는 파일이 든 폴더를 선택해 주세요.
               </output>
             </div>
             <div id="start-progress" class="start-progress" aria-live="polite">
