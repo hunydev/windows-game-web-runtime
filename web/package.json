@@ -1,0 +1,13 @@
+{
+  "name": "windows-game-web-runtime",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:release": "node build_release.mjs",
+    "serve": "node serve.mjs",
+    "verify:boundary": "node ../scripts/audit-copyright-boundary.mjs"
+  },
+  "dependencies": {
+    "spessasynth_lib": "^4.3.8"
+  }
+}

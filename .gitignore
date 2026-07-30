@@ -1,0 +1,43 @@
+# Dependencies and build output
+/target/
+/web/node_modules/
+/web/dist/
+/web/windows_game_web_runtime.wasm
+npm-debug.log*
+
+# Local proprietary or user-supplied program data
+*.exe
+*.dll
+*.fld
+*.wlk
+*.mlk
+*.sf2
+*.mid
+*.midi
+*.wav
+*.mp3
+*.ogg
+*.flac
+*.hpack
+*.hpack.gz
+*.zip
+*.7z
+*.rar
+
+# Raster captures and derived artwork
+*.bmp
+*.gif
+*.jpg
+*.jpeg
+*.png
+*.ico
+
+# Local saves, traces, captures and editor noise
+/savedata/
+/break/
+/_local-artifacts/
+/.wrangler/
+.DS_Store
+Thumbs.db
+*.swp
+*.tmp

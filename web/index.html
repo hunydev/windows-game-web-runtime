@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="runtime-release" content="development">
+    <title>Windows Game Web Runtime</title>
+    <meta
+      name="description"
+      content="사용자가 선택한 로컬 Windows 게임 파일을 브라우저 안에서 실행하는 독립 호환 런타임입니다."
+    >
+    <meta name="robots" content="index,follow">
+    <meta name="theme-color" content="#111111">
+    <meta name="application-name" content="Windows Game Web Runtime">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Windows Game Web Runtime">
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+    <link rel="manifest" href="./manifest.webmanifest">
+    <link rel="stylesheet" href="./styles.css">
+  </head>
+  <body>
+    <div class="runtime-shell">
+      <main id="screen-panel" class="screen-panel">
+        <canvas id="screen" aria-label="호환 런타임 화면"></canvas>
+        <div id="pause-overlay" class="pause-overlay" role="status" aria-live="polite" aria-hidden="true">
+          <div class="pause-badge">
+            <span id="pause-title" class="pause-title">일시정지</span>
+            <span id="pause-detail" class="pause-detail">F8 또는 재개를 누르면 계속합니다.</span>
+            <div class="pause-actions">
+              <button id="pause-resume-button" class="pause-button" type="button">재개</button>
+              <button id="pause-restart-button" class="pause-button is-primary" type="button">다시 시작</button>
+            </div>
+          </div>
+        </div>
+      </main>
+      <section id="touch-controls" class="touch-controls" aria-label="모바일 조작">
+        <div id="joystick" class="stick-zone" role="application" aria-label="이동 조이스틱">
+          <div class="stick-gate">
+            <span class="stick-direction stick-direction-up" aria-hidden="true"></span>
+            <span class="stick-direction stick-direction-right" aria-hidden="true"></span>
+            <span class="stick-direction stick-direction-down" aria-hidden="true"></span>
+            <span class="stick-direction stick-direction-left" aria-hidden="true"></span>
+            <div id="joystick-thumb" class="stick-thumb"></div>
+          </div>
+        </div>
+        <div class="action-pad" aria-label="액션 버튼">
+          <button class="action-button" type="button" data-virtual-button="skill" aria-label="스킬 설명">X</button>
+          <button class="action-button" type="button" data-virtual-button="cancel" aria-label="취소">B</button>
+          <button class="action-button" type="button" data-virtual-button="select" aria-label="선택">A</button>
+        </div>
+      </section>
+      <div id="soundfont-indicator" class="soundfont-indicator is-inactive" aria-label="사운드폰트 상태">
+        <span>SF</span>
+        <span class="soundfont-light" aria-hidden="true"></span>
+      </div>
+      <button
+        id="fullscreen-toggle"
+        class="fullscreen-toggle"
+        type="button"
+        aria-label="전체화면 보기"
+        aria-pressed="false"
+        title="전체화면 보기"
+        hidden
+      >
+        <span class="fullscreen-icon" aria-hidden="true"></span>
+      </button>
+      <div id="start-gate" class="start-gate" role="dialog" aria-modal="true" aria-labelledby="start-title">
+        <div class="start-dialog">
+          <div class="start-dialog-body">
+            <h1 id="start-title" class="start-title">Windows Game Web Runtime</h1>
+            <p class="start-copy">
+              본인이 적법하게 보유한 로컬 파일을 선택하면 브라우저 안에서 호환 레이어가 시작됩니다.
+            </p>
+            <ul class="start-policy-list">
+              <li>프로그램·리소스·음원은 이 사이트나 저장소에 포함되어 있지 않습니다.</li>
+              <li>선택한 파일은 업로드·원격 저장·서버 캐시 없이 현재 브라우저에서만 읽습니다.</li>
+              <li>파일을 구하는 방법이나 다운로드 위치는 제공하지 않습니다.</li>
+              <li>세이브와 자동 복구 데이터는 이 브라우저의 로컬 저장소에만 보관됩니다.</li>
+            </ul>
+            <div class="local-file-picker">
+              <label class="local-file-button" for="runtime-files-input">로컬 파일 선택</label>
+              <input
+                id="runtime-files-input"
+                type="file"
+                accept=".exe,.fld,.wlk,.mlk,.sf2"
+                multiple
+                disabled
+              >
+              <p>필수 형식: EXE, FLD, WLK, MLK · 선택 형식: SF2</p>
+              <output id="local-file-status" data-state="waiting" aria-live="polite">
+                파일을 선택해 주세요.
+              </output>
+            </div>
+            <div id="start-progress" class="start-progress" aria-live="polite">
+              <div class="start-progress-row">
+                <span id="start-progress-label">실행 환경 확인 중</span>
+                <span id="start-progress-percent" class="start-progress-percent">0%</span>
+              </div>
+              <div
+                id="start-progress-track"
+                class="start-progress-track"
+                role="progressbar"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                aria-valuenow="0"
+              >
+                <span id="start-progress-fill" class="start-progress-fill"></span>
+              </div>
+              <p id="start-progress-detail" class="start-progress-detail">필요한 파일을 확인하고 있습니다.</p>
+            </div>
+            <p class="start-mode-note" data-debug-only hidden>
+              고속 실행은 진단 패널을 유지하면서 추적·진단 수집만 끕니다. 문제 재현이 필요하면 실행 중에도 다시 켤 수 있습니다.
+            </p>
+            <div class="start-actions">
+              <button id="start-fast-game-button" class="start-button" type="button" data-debug-only hidden disabled>준비 중</button>
+              <button id="start-game-button" class="start-button" type="button" disabled>준비 중</button>
+            </div>
+            <button id="start-recovery-button" class="start-recovery-button" type="button" hidden>이전 플레이 복구</button>
+            <p class="start-fineprint">파일은 이 브라우저 탭 밖으로 전송되지 않습니다.</p>
+          </div>
+        </div>
+      </div>
+      <button id="release-toggle" class="release-toggle" type="button" aria-controls="release-panel" aria-expanded="false">관리</button>
+      <aside id="release-panel" class="release-panel" aria-label="런타임 패널">
+        <header class="release-header">
+          <h1 class="release-title">런타임 패널</h1>
+          <button id="release-close" class="release-close" type="button" aria-label="닫기">×</button>
+        </header>
+        <nav class="release-tabs" aria-label="릴리즈 정보 탭">
+          <button class="release-tab is-active" type="button" data-release-tab="notice">공지</button>
+          <button class="release-tab" type="button" data-release-tab="saves">세이브</button>
+          <button class="release-tab" type="button" data-release-tab="settings">설정</button>
+          <button class="release-tab" type="button" data-release-tab="diagnostic" data-debug-only hidden>진단</button>
+        </nav>
+        <div class="release-content">
+          <section class="release-section is-active" data-release-section="notice">
+            <div class="notice-body">
+              <p class="release-notice">
+                이 프로젝트는 독자 작성한 Windows 호환 레이어입니다. 원작 프로그램과
+                데이터는 포함하거나 제공하지 않으며, 사용자가 선택한 로컬 파일만 처리합니다.
+              </p>
+              <ul class="notice-policy-list">
+                <li>
+                  <strong>운영 방침</strong>
+                  권리자 또는 게임사의 요청, 보안 문제, 브라우저 정책 변경이 있을 경우 예고 없이 제공이 중단되거나 일부 기능이 제한될 수 있습니다.
+                </li>
+                <li>
+                  <strong>저장 데이터</strong>
+                  세이브 데이터는 원본 세이브 파일 형식으로 사용자의 브라우저에 저장됩니다. 다른 기기로 옮길 때는 세이브 탭의 슬롯별 내보내기와 불러오기를 사용하세요.
+                </li>
+                <li>
+                  <strong>데이터 관리</strong>
+                  세이브 파일을 불러오거나 삭제한 뒤에는 실행 중인 게임 상태와 브라우저 저장소가 달라질 수 있으므로 게임을 새로고침해 주세요.
+                </li>
+                <li>
+                  <strong>자동 복구</strong>
+                  예기치 않은 중단에 대비해 최근 런타임 상태 6개와 320×240 화면 미리보기를 이 브라우저에만 보관합니다. 서버로 전송하지 않으며 인게임 세이브를 대체하지 않습니다.
+                </li>
+                <li>
+                  <strong>네트워크 경계</strong>
+                  런타임에는 게임 파일을 받는 업로드 API, 변환 서비스, 원격 캐시 또는 화면 전송 기능이 없습니다.
+                </li>
+              </ul>
+              <div class="license-summary" aria-label="오픈소스 및 리소스 고지">
+                <div class="license-summary-title">오픈소스 및 리소스 고지</div>
+                <div class="license-buttons">
+                  <button class="license-open" type="button" data-license-target="runtime">런타임 / 웹 오디오 라이선스</button>
+                  <button class="license-open" type="button" data-license-target="soundfont">사운드폰트 고지</button>
+                  <button class="license-open" type="button" data-license-target="rights">권리 및 서비스 중단 안내</button>
+                </div>
+              </div>
+            </div>
+            <p class="release-fineprint">호환 대상 이름은 문서의 호환 목록에서 식별 목적으로만 사용합니다.</p>
+          </section>
+          <section class="release-section" data-release-section="saves">
+            <div class="save-actions" aria-label="세이브 이동">
+              <input id="save-import-input" type="file" accept=".dat,application/octet-stream" hidden>
+            </div>
+            <p id="save-restart-notice" class="save-restart-notice" hidden>
+              세이브 삭제 또는 불러오기 후에는 실행 중인 게임 상태와 저장소가 다를 수 있습니다. 적용하려면 브라우저를 새로고침해 게임을 다시 시작하세요.
+            </p>
+            <p id="save-action-message" class="save-action-message" role="status" aria-live="polite"></p>
+            <div id="save-slot-list" class="save-slot-list" aria-live="polite"></div>
+            <p class="release-fineprint">인게임 세이브 슬롯은 1~6번입니다. 내보내기와 불러오기는 슬롯별 .dat 파일로 처리됩니다.</p>
+          </section>
+          <section class="release-section" data-release-section="settings">
+            <div class="setting-list" aria-label="호환 런타임 실행 설정">
+              <div class="setting-row is-plain">
+                <button id="runtime-settings-reset" class="setting-reset-button" type="button">권장값으로 복원</button>
+              </div>
+              <div class="setting-row">
+                <div class="setting-row-header">
+                  <div>
+                    <div class="setting-label">가상 OS 시간 간격</div>
+                    <div class="setting-description">Windows 95/98 타이머가 흐르는 기준 속도입니다.</div>
+                  </div>
+                  <span class="setting-badge">즉시 적용</span>
+                </div>
+                <div class="setting-control-grid">
+                  <input id="setting-field-frame-ms" type="range" min="24" max="72" step="1" data-runtime-setting="fieldFrameMs">
+                  <output id="setting-field-frame-ms-value" class="setting-value"></output>
+                </div>
+              </div>
+              <div class="setting-row">
+                <div class="setting-row-header">
+                  <div>
+                    <div class="setting-label">자동 복구 기록</div>
+                    <div class="setting-description">예기치 않은 새로고침이나 정지에 대비해 최근 플레이 상태와 화면을 순환 저장합니다.</div>
+                  </div>
+                  <label class="setting-toggle" aria-label="자동 복구 기록">
+                    <input id="setting-auto-recovery" type="checkbox" data-runtime-setting="autoRecovery">
+                    <span>사용</span>
+                  </label>
+                </div>
+              </div>
+              <div class="setting-row">
+                <div class="setting-row-header">
+                  <div>
+                    <div class="setting-label">마스터 볼륨</div>
+                    <div class="setting-description">배경음과 효과음의 최종 출력입니다.</div>
+                  </div>
+                  <span class="setting-badge">즉시 적용</span>
+                </div>
+                <div class="setting-control-grid">
+                  <input id="setting-audio-gain" type="range" min="0" max="150" step="5" data-runtime-setting="audioGainPercent">
+                  <output id="setting-audio-gain-value" class="setting-value"></output>
+                </div>
+              </div>
+              <div class="setting-row">
+                <div class="setting-row-header">
+                  <div>
+                    <div class="setting-label">배경음 볼륨</div>
+                    <div class="setting-description">MIDI와 SoundFont 배경음 출력입니다.</div>
+                  </div>
+                  <span class="setting-badge">즉시 적용</span>
+                </div>
+                <div class="setting-control-grid">
+                  <input id="setting-bgm-gain" type="range" min="0" max="150" step="5" data-runtime-setting="bgmGainPercent">
+                  <output id="setting-bgm-gain-value" class="setting-value"></output>
+                </div>
+              </div>
+              <div class="setting-row">
+                <div class="setting-row-header">
+                  <div>
+                    <div class="setting-label">효과음 볼륨</div>
+                    <div class="setting-description">PCM과 DirectSound 효과음 출력입니다.</div>
+                  </div>
+                  <span class="setting-badge">즉시 적용</span>
+                </div>
+                <div class="setting-control-grid">
+                  <input id="setting-sfx-gain" type="range" min="0" max="150" step="5" data-runtime-setting="sfxGainPercent">
+                  <output id="setting-sfx-gain-value" class="setting-value"></output>
+                </div>
+              </div>
+              <div class="setting-row">
+                <div class="setting-row-header">
+                  <div>
+                    <div class="setting-label">한글 표시 글꼴</div>
+                    <div class="setting-description">대화와 메뉴 보정 텍스트에 적용됩니다.</div>
+                  </div>
+                  <span class="setting-badge">즉시 적용</span>
+                </div>
+                <select id="setting-text-overlay-font" class="setting-select" data-runtime-setting="textOverlayFont" aria-label="한글 표시 글꼴">
+                  <option value="gulim">굴림 계열</option>
+                  <option value="batang">바탕 계열</option>
+                  <option value="malgun">맑은 고딕 계열</option>
+                </select>
+              </div>
+              <div class="setting-row">
+                <div class="setting-row-header">
+                  <div>
+                    <div class="setting-label">한글 표시 크기</div>
+                    <div class="setting-description">브라우저별 글자 잘림이 보일 때 조정하세요.</div>
+                  </div>
+                  <span class="setting-badge">즉시 적용</span>
+                </div>
+                <div class="setting-control-grid">
+                  <input id="setting-text-overlay-scale" type="range" min="85" max="120" step="1" data-runtime-setting="textOverlayScale">
+                  <output id="setting-text-overlay-scale-value" class="setting-value"></output>
+                </div>
+              </div>
+              <div class="setting-row">
+                <div class="setting-row-header">
+                  <div>
+                    <div class="setting-label">게임패드</div>
+                    <div class="setting-description">표준 D-pad와 아날로그 스틱, A/B/X 동작을 지원합니다.</div>
+                  </div>
+                  <div class="setting-inline-actions">
+                    <span id="setting-gamepad-status" class="setting-badge">연결 대기</span>
+                    <label class="setting-toggle" aria-label="게임패드 입력">
+                      <input id="setting-gamepad-enabled" type="checkbox" data-runtime-setting="gamepadEnabled">
+                      <span>사용</span>
+                    </label>
+                  </div>
+                </div>
+                <div class="setting-mapping-grid" aria-label="게임패드 버튼 배치">
+                  <label class="setting-mapping-field">A
+                    <select id="setting-gamepad-a-button" class="setting-select" data-runtime-setting="gamepadAButton" aria-label="선택 A 버튼 번호"></select>
+                  </label>
+                  <label class="setting-mapping-field">B
+                    <select id="setting-gamepad-b-button" class="setting-select" data-runtime-setting="gamepadBButton" aria-label="취소 B 버튼 번호"></select>
+                  </label>
+                  <label class="setting-mapping-field">X
+                    <select id="setting-gamepad-x-button" class="setting-select" data-runtime-setting="gamepadXButton" aria-label="스킬 설명 X 버튼 번호"></select>
+                  </label>
+                </div>
+              </div>
+              <div class="setting-row">
+                <div class="setting-row-header">
+                  <div>
+                    <div class="setting-label">화면 꺼짐 방지</div>
+                    <div class="setting-description">플레이 중 지원되는 기기에서 화면이 자동으로 꺼지지 않게 유지합니다.</div>
+                  </div>
+                  <div class="setting-inline-actions">
+                    <span id="setting-wake-lock-status" class="setting-badge">대기</span>
+                    <label class="setting-toggle" aria-label="화면 꺼짐 방지">
+                      <input id="setting-screen-wake-lock" type="checkbox" data-runtime-setting="screenWakeLock">
+                      <span>사용</span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+              <div class="setting-row">
+                <div class="setting-row-header">
+                  <div>
+                    <div class="setting-label">지원 정보</div>
+                    <div class="setting-description">문제 전달용 실행 상태와 화면을 한 파일로 저장합니다. 세이브 내용은 포함하지 않습니다.</div>
+                  </div>
+                </div>
+                <div class="setting-action-grid is-single">
+                  <button id="setting-support-export" class="setting-button" type="button">지원 파일 내보내기</button>
+                </div>
+              </div>
+            </div>
+            <p class="release-fineprint">설정은 브라우저에 저장됩니다. 게임 진행이나 세이브 데이터는 바꾸지 않습니다.</p>
+          </section>
+          <section class="release-section" data-release-section="diagnostic" data-debug-only hidden>
+            <div class="setting-list" aria-label="로컬 진단 옵션">
+              <div class="setting-row">
+                <div class="setting-row-header">
+                  <div>
+                    <div class="setting-label">실행 프로필</div>
+                    <div class="setting-description">고속 실행은 상세 추적을 끕니다. 정밀 진단을 켜면 그 시점부터 추적·상세 로그를 수집합니다.</div>
+                  </div>
+                  <span id="diagnostic-runtime-profile-current" class="setting-badge">정밀 진단</span>
+                </div>
+                <div class="setting-action-grid">
+                  <button id="diagnostic-runtime-profile-toggle" class="setting-button" type="button">고속 실행으로 전환</button>
+                </div>
+              </div>
+              <div class="setting-row">
+                <div class="setting-row-header">
+                  <div>
+                    <div class="setting-label">입력 재현</div>
+                    <div class="setting-description">현재 상태부터 키 입력을 가상 OS 시간으로 기록하고 같은 상태에서 다시 재생합니다.</div>
+                  </div>
+                  <span id="diagnostic-replay-current" class="setting-badge">기록 없음</span>
+                </div>
+                <div class="setting-action-grid">
+                  <button id="diagnostic-replay-record" class="setting-button" type="button">기록</button>
+                  <button id="diagnostic-replay-export" class="setting-button" type="button" disabled>정지·내보내기</button>
+                  <button id="diagnostic-replay-play" class="setting-button" type="button" disabled>재생</button>
+                </div>
+              </div>
+              <div class="setting-row">
+                <div class="setting-row-header">
+                  <div>
+                    <div class="setting-label">로컬 체크포인트</div>
+                    <div class="setting-description">재현 가능한 진단을 위해 현재 런타임 상태를 이 브라우저에 저장하고 복원합니다.</div>
+                  </div>
+                  <span id="diagnostic-checkpoint-current" class="setting-badge">없음</span>
+                </div>
+                <div class="setting-action-grid">
+                  <button id="diagnostic-checkpoint-save" class="setting-button" type="button">저장</button>
+                  <button id="diagnostic-checkpoint-restore" class="setting-button" type="button" disabled>회귀</button>
+                </div>
+              </div>
+              <p id="diagnostic-action-message" class="save-action-message" role="status" aria-live="polite"></p>
+            </div>
+            <p class="release-fineprint">진단·입력 재현·체크포인트 기능은 로컬 디버그 모드에서만 동작합니다.</p>
+          </section>
+        </div>
+      </aside>
+      <div id="recovery-modal" class="license-modal recovery-modal" role="dialog" aria-modal="true" aria-labelledby="recovery-modal-title" hidden>
+        <div class="license-dialog recovery-dialog">
+          <header class="license-dialog-header">
+            <h2 id="recovery-modal-title" class="license-dialog-title">플레이 복구</h2>
+            <button id="recovery-modal-close" class="license-dialog-close" type="button" aria-label="닫기">×</button>
+          </header>
+          <div class="license-dialog-body">
+            <p class="recovery-dialog-copy">화면과 시간을 확인한 뒤 돌아갈 시점을 선택하세요. 선택한 시점 이후의 현재 진행 상태는 교체됩니다.</p>
+            <p id="recovery-action-message" class="save-action-message" role="status" aria-live="polite"></p>
+            <div id="recovery-list" class="recovery-list" aria-live="polite"></div>
+          </div>
+        </div>
+      </div>
+      <div id="license-modal" class="license-modal" role="dialog" aria-modal="true" aria-labelledby="license-modal-title" hidden>
+        <div class="license-dialog">
+          <header class="license-dialog-header">
+            <h2 id="license-modal-title" class="license-dialog-title">라이선스 고지</h2>
+            <button id="license-modal-close" class="license-dialog-close" type="button" aria-label="닫기">×</button>
+          </header>
+          <div class="license-dialog-body">
+            <section class="license-detail" data-license-detail="runtime">
+              <p>이 웹 런타임은 독자 작성한 PE, x86, Win32, 렌더링, 입력, 저장소 호환 코드를 포함합니다.</p>
+              <ul>
+                <li>spessasynth_lib / spessasynth_core: Apache-2.0, MIDI 및 웹 오디오 재생에 사용합니다.</li>
+                <li>브라우저 실행 번들에는 필요한 런타임 파일과 제3자 고지 파일을 함께 포함합니다.</li>
+              </ul>
+            </section>
+            <section class="license-detail" data-license-detail="soundfont">
+              <p>사운드폰트는 배포하지 않습니다. 사용자가 선택한 선택적 SF2 파일은 브라우저 메모리에서만 MIDI 재생에 사용됩니다.</p>
+              <ul>
+                <li>선택하지 않으면 브라우저 기본 합성음을 사용합니다.</li>
+                <li>선택한 SF2 데이터는 서버로 전송하거나 Cache API에 저장하지 않습니다.</li>
+              </ul>
+            </section>
+            <section class="license-detail" data-license-detail="rights">
+              <p>이 서비스는 공식 배포판이 아니며, 원 제작사 또는 권리자와 제휴되어 있지 않습니다.</p>
+              <ul>
+                <li>원 프로그램, 데이터, 음악, 이미지와 표장은 각 권리자에게 있습니다.</li>
+                <li>이 배포물에는 그러한 파일을 포함하지 않습니다.</li>
+              </ul>
+            </section>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script type="importmap">
+      {
+        "imports": {
+          "spessasynth_core": "./node_modules/spessasynth_core/dist/index.js",
+          "spessasynth_lib": "./node_modules/spessasynth_lib/dist/index.js"
+        }
+      }
+    </script>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

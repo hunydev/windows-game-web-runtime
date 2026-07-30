@@ -1,0 +1,21 @@
+{
+  "id": "./",
+  "name": "Windows Game Web Runtime",
+  "short_name": "Game Web Runtime",
+  "description": "로컬 파일만 브라우저에서 처리하는 독립 Windows 호환 런타임",
+  "lang": "ko-KR",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#111111",
+  "theme_color": "#111111",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
