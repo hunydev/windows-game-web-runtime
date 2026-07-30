@@ -2,6 +2,7 @@
   "name": "windows-game-web-runtime",
   "private": true,
   "type": "module",
+  "license": "MIT",
   "scripts": {
     "build:release": "node build_release.mjs",
     "serve": "node serve.mjs",

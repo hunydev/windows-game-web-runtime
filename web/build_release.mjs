@@ -33,6 +33,7 @@ const vendorFiles = [
   ["node_modules/spessasynth_lib/dist/index.js", "vendor/spessasynth_lib/index.js"],
 ];
 const noticeFile = "third_party/THIRD_PARTY_NOTICES.txt";
+const projectLicenseFile = "../LICENSE";
 const licenseFiles = [
   ["node_modules/spessasynth_core/LICENSE", "licenses/Apache-2.0.txt"],
   ["third_party/licenses/bincode-MIT.txt", "licenses/bincode-MIT.txt"],
@@ -52,6 +53,7 @@ for (const [name] of licenseFiles) {
   await assertFile(path.join(here, name), `third-party license input missing: ${name}`);
 }
 await assertFile(path.join(here, noticeFile), `third-party notice input missing: ${noticeFile}`);
+await assertFile(path.join(here, projectLicenseFile), "project license missing");
 
 const buildId = await computeBuildId();
 await rm(dist, { recursive: true, force: true });
@@ -73,6 +75,7 @@ for (const [sourceName, targetName] of licenseFiles) {
   await copyReleaseFile(sourceName, targetName);
 }
 await copyReleaseFile(noticeFile, "THIRD_PARTY_NOTICES.txt");
+await copyReleaseFile(projectLicenseFile, "LICENSE");
 
 const sourceHtml = await readFile(path.join(here, "index.html"), "utf8");
 const releaseHtml = sourceHtml
@@ -170,6 +173,7 @@ async function computeBuildId() {
     ...staticFiles,
     "service_worker.js",
     noticeFile,
+    projectLicenseFile,
     ...vendorFiles.map(([name]) => name),
     ...licenseFiles.map(([name]) => name),
   ].sort();
