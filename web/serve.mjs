@@ -5,6 +5,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
+const previewHost = process.env.RUNTIME_PREVIEW_HOST ?? "127.0.0.1";
+const previewPort = parsePreviewPort(process.env.RUNTIME_PREVIEW_PORT);
 const contentTypes = new Map([
   [".css", "text/css; charset=utf-8"],
   [".html", "text/html; charset=utf-8"],
@@ -48,8 +50,17 @@ const server = createServer(async (request, response) => {
   createReadStream(target).pipe(response);
 });
 
-server.listen(0, "127.0.0.1", () => {
+server.listen(previewPort, previewHost, () => {
   const address = server.address();
-  console.log(`http://127.0.0.1:${address.port}/`);
+  console.log(`http://${previewHost}:${address.port}/`);
   console.log("로컬 정적 서버만 실행합니다. POST 및 업로드 경로는 없습니다.");
 });
+
+function parsePreviewPort(value) {
+  if (value === undefined) return 0;
+  const port = Number(value);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error("RUNTIME_PREVIEW_PORT는 1~65535 범위의 정수여야 합니다.");
+  }
+  return port;
+}

@@ -31,6 +31,12 @@ WASM 빌드 후 로컬 정적 서버를 실행합니다.
 .\scripts\dev-server.ps1
 ```
 
+고정 포트의 원격 미리보기가 필요하면 읽기 전용 정적 서버의 전용 환경변수를 지정합니다.
+
+```bash
+RUNTIME_PREVIEW_HOST=0.0.0.0 RUNTIME_PREVIEW_PORT=8000 npm --prefix web run serve
+```
+
 정책과 구현 경계:
 
 - [자산 정책](docs/ASSET_POLICY.md)
