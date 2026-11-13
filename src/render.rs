@@ -16,16 +16,24 @@ pub(crate) struct VirtualFont {
     pub(crate) weight: u32,
 }
 
+const DEFAULT_FONT_PIXEL_HEIGHT: u32 = 16;
+
 impl VirtualFont {
     pub(crate) fn default_text() -> Self {
         Self {
-            height: 16,
+            height: DEFAULT_FONT_PIXEL_HEIGHT as i32,
             width: 8,
             weight: 400,
         }
     }
 
     pub(crate) fn pixel_height(self) -> u32 {
+        // GDI treats lfHeight == 0 as "use the font mapper's default height"
+        // rather than a 1px font; legacy callers rely on the resulting
+        // TEXTMETRIC height for line spacing and cursor placement.
+        if self.height == 0 {
+            return DEFAULT_FONT_PIXEL_HEIGHT;
+        }
         self.height.unsigned_abs().clamp(1, 96)
     }
 
@@ -540,6 +548,24 @@ mod tests {
         };
         assert_eq!(font.pixel_height(), 18);
         assert_eq!(font.pixel_width(), 9);
+    }
+
+    #[test]
+    fn zero_logfont_height_uses_default_height() {
+        let font = VirtualFont {
+            height: 0,
+            width: 9,
+            weight: 700,
+        };
+        assert_eq!(font.pixel_height(), 16);
+        assert_eq!(font.pixel_width(), 9);
+        let font = VirtualFont {
+            height: 0,
+            width: 0,
+            weight: 400,
+        };
+        assert_eq!(font.pixel_height(), 16);
+        assert_eq!(font.pixel_width(), 8);
     }
 
     #[test]
