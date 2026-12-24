@@ -2,23 +2,45 @@
 <html lang="ko">
   <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="runtime-release" content="development">
-    <title>Windows Game Web Runtime</title>
+    <title>Windows Game Web Runtime — 브라우저에서 도는 로컬 전용 Windows 호환 런타임</title>
     <meta
       name="description"
-      content="사용자가 선택한 로컬 Windows 게임 파일을 브라우저 안에서 실행하는 독립 호환 런타임입니다."
+      content="독자 구현한 PE 로더·x86 인터프리터·Win32 호환 계층이 WebAssembly 위에서 로컬 Windows 게임 파일을 실행합니다. 파일은 브라우저 탭 밖으로 전송되지 않습니다."
     >
     <meta name="robots" content="index,follow">
-    <meta name="theme-color" content="#111111">
+    <meta name="color-scheme" content="dark">
+    <meta name="theme-color" content="#0b0d11">
     <meta name="application-name" content="Windows Game Web Runtime">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="apple-mobile-web-app-title" content="Windows Game Web Runtime">
+    <meta name="apple-mobile-web-app-title" content="Game Web Runtime">
+    <meta property="og:type" content="website">
+    <meta property="og:locale" content="ko_KR">
+    <meta property="og:site_name" content="Windows Game Web Runtime">
+    <meta property="og:title" content="Windows Game Web Runtime">
+    <meta
+      property="og:description"
+      content="설치도 업로드도 없이, 본인이 보유한 Windows 게임 파일을 브라우저 탭 안에서 실행하는 독립 호환 런타임."
+    >
+    <meta name="twitter:card" content="summary">
     <link rel="icon" href="./favicon.svg" type="image/svg+xml">
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="stylesheet" href="./styles.css">
+    <link rel="modulepreload" href="./launcher.js">
+    <link rel="modulepreload" href="./local_file_selection.js">
+    <link rel="modulepreload" href="./local_file_drop.js">
+    <link rel="modulepreload" href="./release_update.js">
+    <link rel="modulepreload" href="./navigation_guard.js">
+    <link rel="modulepreload" href="./input_controller.js">
+    <link rel="modulepreload" href="./replay_controller.js">
+    <link rel="modulepreload" href="./debug_triage.js">
+    <link rel="modulepreload" href="./audio.js">
+    <link rel="modulepreload" href="./recovery_store.js?protocol=portable-recovery-v1">
+    <link rel="modulepreload" href="./runtime.js?protocol=runtime-worker-v2">
+    <link rel="modulepreload" href="./runtime_client.js?protocol=runtime-worker-v2">
   </head>
   <body>
     <div class="runtime-shell">
@@ -66,78 +88,485 @@
       >
         <span class="fullscreen-icon" aria-hidden="true"></span>
       </button>
-      <div id="start-gate" class="start-gate" role="dialog" aria-modal="true" aria-labelledby="start-title">
-        <div class="start-dialog">
-          <div class="start-dialog-body">
-            <h1 id="start-title" class="start-title">Windows Game Web Runtime</h1>
-            <p class="start-copy">
-              본인이 적법하게 보유한 로컬 파일을 선택하면 브라우저 안에서 호환 레이어가 시작됩니다.
-            </p>
-            <ul class="start-policy-list">
-              <li>프로그램·리소스·음원은 이 사이트나 저장소에 포함되어 있지 않습니다.</li>
-              <li>선택한 파일은 업로드·원격 저장·서버 캐시 없이 현재 브라우저에서만 읽습니다.</li>
-              <li>파일을 구하는 방법이나 다운로드 위치는 제공하지 않습니다.</li>
-              <li>세이브와 자동 복구 데이터는 이 브라우저의 로컬 저장소에만 보관됩니다.</li>
-            </ul>
-            <div class="local-file-picker">
-              <div class="local-file-actions">
-                <label class="local-file-button" for="runtime-files-input">파일 선택</label>
-                <label class="local-file-button" for="runtime-folder-input">폴더 선택</label>
-              </div>
-              <input
-                id="runtime-files-input"
-                type="file"
-                accept=".exe,.fld,.wlk,.mlk,.sf2"
-                multiple
-                aria-describedby="runtime-files-help local-file-status"
-                disabled
-              >
-              <input
-                id="runtime-folder-input"
-                type="file"
-                accept=".exe,.fld,.wlk,.mlk,.sf2"
-                webkitdirectory
-                directory
-                multiple
-                aria-label="로컬 폴더 선택"
-                aria-describedby="runtime-files-help local-file-status"
-                disabled
-              >
-              <p id="runtime-files-help">
-                필수 형식: EXE, FLD, WLK, MLK · 선택 형식: SF2<br>
-                폴더 선택은 하위 폴더를 포함해 지원 형식만 브라우저에서 읽습니다.
-              </p>
-              <output id="local-file-status" data-state="waiting" aria-live="polite">
-                파일 여러 개 또는 파일이 든 폴더를 선택해 주세요.
-              </output>
-            </div>
-            <div id="start-progress" class="start-progress" aria-live="polite">
-              <div class="start-progress-row">
-                <span id="start-progress-label">실행 환경 확인 중</span>
-                <span id="start-progress-percent" class="start-progress-percent">0%</span>
-              </div>
-              <div
-                id="start-progress-track"
-                class="start-progress-track"
-                role="progressbar"
-                aria-valuemin="0"
-                aria-valuemax="100"
-                aria-valuenow="0"
-              >
-                <span id="start-progress-fill" class="start-progress-fill"></span>
-              </div>
-              <p id="start-progress-detail" class="start-progress-detail">필요한 파일을 확인하고 있습니다.</p>
-            </div>
-            <p class="start-mode-note" data-debug-only hidden>
-              고속 실행은 진단 패널을 유지하면서 추적·진단 수집만 끕니다. 문제 재현이 필요하면 실행 중에도 다시 켤 수 있습니다.
-            </p>
-            <div class="start-actions">
-              <button id="start-fast-game-button" class="start-button" type="button" data-debug-only hidden disabled>준비 중</button>
-              <button id="start-game-button" class="start-button" type="button" disabled>준비 중</button>
-            </div>
-            <button id="start-recovery-button" class="start-recovery-button" type="button" hidden>이전 플레이 복구</button>
-            <p class="start-fineprint">파일은 이 브라우저 탭 밖으로 전송되지 않습니다.</p>
+      <div id="start-gate" class="start-gate" aria-labelledby="start-title">
+        <svg class="icon-sprite" aria-hidden="true" focusable="false">
+          <symbol id="icon-brand" viewBox="0 0 32 32">
+            <rect x="3" y="5" width="26" height="22" rx="2" fill="none" stroke="currentColor" stroke-width="2"/>
+            <rect x="3" y="5" width="26" height="6" rx="2" fill="currentColor"/>
+            <path d="m13 15 7 4.5-7 4.5z" fill="currentColor"/>
+          </symbol>
+          <symbol id="icon-lock" viewBox="0 0 24 24">
+            <rect x="5" y="10.5" width="14" height="9.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/>
+            <path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" fill="none" stroke="currentColor" stroke-width="1.8"/>
+          </symbol>
+          <symbol id="icon-box" viewBox="0 0 24 24">
+            <path d="M12 3 4 7v10l8 4 8-4V7z M4 7l8 4 8-4 M12 11v10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+          </symbol>
+          <symbol id="icon-compass" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/>
+            <path d="m6 6 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+          </symbol>
+          <symbol id="icon-disk" viewBox="0 0 24 24">
+            <path d="M5 4h11l3 3v13H5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+            <path d="M8 4v5h7V4 M8 20v-6h8v6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+          </symbol>
+          <symbol id="icon-github" viewBox="0 0 24 24">
+            <path fill="currentColor" d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.46-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.53 2.34 1.09 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.6 9.6 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2z"/>
+          </symbol>
+        </svg>
+
+        <header class="taskbar">
+          <a class="taskbar-brand" href="#top" aria-label="Windows Game Web Runtime 처음으로">
+            <svg class="brand-mark" aria-hidden="true"><use href="#icon-brand"/></svg>
+            <span class="brand-name">Runtime</span>
+          </a>
+          <nav class="taskbar-nav" aria-label="페이지 내 이동">
+            <a href="#how">작동 방식</a>
+            <a href="#env">환경 점검</a>
+            <a href="#controls">조작</a>
+            <a href="#boundary">원칙</a>
+            <a href="#faq">FAQ</a>
+          </nav>
+          <div class="taskbar-tray">
+            <span class="tray-chip" title="선택한 파일은 이 브라우저 탭 밖으로 전송되지 않습니다.">
+              <span class="tray-led" aria-hidden="true"></span>로컬 전용
+            </span>
+            <a
+              class="tray-link"
+              href="https://github.com/hunydev/windows-game-web-runtime"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="GitHub 저장소 열기"
+            >
+              <svg class="tray-icon" aria-hidden="true"><use href="#icon-github"/></svg>
+              <span>GitHub</span>
+            </a>
+            <time id="tray-clock" class="tray-clock" aria-hidden="true">--:--</time>
           </div>
+        </header>
+
+        <div class="landing" id="top">
+          <section class="hero">
+            <div class="hero-intro">
+              <p class="eyebrow">Windows Game Web Runtime</p>
+              <h1 id="start-title" class="hero-title">
+                그 시절 Windows 게임을,<br>
+                <em>브라우저 탭 하나로.</em>
+              </h1>
+              <p class="hero-lead">
+                독자 구현한 PE 로더와 x86 인터프리터, Win32 호환 계층이 WebAssembly 위에서
+                실행 파일을 직접 해석합니다. 설치도, 업로드도, 변환도 없습니다.
+                본인이 보유한 파일을 고르면 그 자리에서 부팅됩니다.
+              </p>
+            </div>
+
+            <section id="launcher" class="win launcher" data-stage="check" aria-labelledby="launcher-title">
+              <header class="win-titlebar">
+                <svg class="win-titlebar-icon" aria-hidden="true"><use href="#icon-brand"/></svg>
+                <h2 id="launcher-title" class="win-title">런타임 런처</h2>
+                <span class="win-controls" aria-hidden="true">
+                  <span class="win-control is-min"></span>
+                  <span class="win-control is-max"></span>
+                  <span class="win-control is-close"></span>
+                </span>
+              </header>
+              <div class="win-body">
+                <ol class="launcher-steps" aria-label="시작 단계">
+                  <li data-step="mount"><span>1</span>파일 탑재</li>
+                  <li data-step="boot"><span>2</span>런타임 부팅</li>
+                  <li data-step="run"><span>3</span>실행</li>
+                </ol>
+
+                <div class="local-file-picker">
+                  <div id="runtime-dropzone" class="dropzone">
+                    <p class="dropzone-title">게임 폴더나 파일을 여기에 끌어다 놓으세요</p>
+                    <p class="dropzone-sub">또는 직접 고르기</p>
+                    <div class="local-file-actions">
+                      <button class="win-button" type="button" data-pick="runtime-files-input" disabled>파일 선택</button>
+                      <button class="win-button" type="button" data-pick="runtime-folder-input" disabled>폴더 선택</button>
+                    </div>
+                  </div>
+                  <input
+                    id="runtime-files-input"
+                    type="file"
+                    accept=".exe,.fld,.wlk,.mlk,.sf2"
+                    multiple
+                    tabindex="-1"
+                    aria-label="로컬 파일 선택"
+                    aria-describedby="runtime-files-help local-file-status"
+                    disabled
+                  >
+                  <input
+                    id="runtime-folder-input"
+                    type="file"
+                    accept=".exe,.fld,.wlk,.mlk,.sf2"
+                    webkitdirectory
+                    directory
+                    multiple
+                    tabindex="-1"
+                    aria-label="로컬 폴더 선택"
+                    aria-describedby="runtime-files-help local-file-status"
+                    disabled
+                  >
+                  <ul id="runtime-slot-list" class="slot-list" aria-label="필요한 로컬 파일">
+                    <li class="slot" data-slot=".exe" data-state="empty">
+                      <span class="slot-check" aria-hidden="true"></span>
+                      <span class="slot-ext">EXE</span>
+                      <span class="slot-role">실행 파일</span>
+                      <span class="slot-file" data-slot-file>필수</span>
+                    </li>
+                    <li class="slot" data-slot=".fld" data-state="empty">
+                      <span class="slot-check" aria-hidden="true"></span>
+                      <span class="slot-ext">FLD</span>
+                      <span class="slot-role">필드 데이터</span>
+                      <span class="slot-file" data-slot-file>필수</span>
+                    </li>
+                    <li class="slot" data-slot=".wlk" data-state="empty">
+                      <span class="slot-check" aria-hidden="true"></span>
+                      <span class="slot-ext">WLK</span>
+                      <span class="slot-role">효과음 묶음</span>
+                      <span class="slot-file" data-slot-file>필수</span>
+                    </li>
+                    <li class="slot" data-slot=".mlk" data-state="empty">
+                      <span class="slot-check" aria-hidden="true"></span>
+                      <span class="slot-ext">MLK</span>
+                      <span class="slot-role">음악 묶음</span>
+                      <span class="slot-file" data-slot-file>필수</span>
+                    </li>
+                    <li class="slot is-optional" data-slot=".sf2" data-state="empty">
+                      <span class="slot-check" aria-hidden="true"></span>
+                      <span class="slot-ext">SF2</span>
+                      <span class="slot-role">음색 파일</span>
+                      <span class="slot-file" data-slot-file>선택</span>
+                    </li>
+                  </ul>
+                  <p id="runtime-files-help" class="launcher-help">
+                    필수 4개가 모두 채워지면 바로 부팅합니다. 여러 번에 나눠 넣어도 됩니다.
+                    SF2는 선택 사항이며, 쓰려면 나머지보다 먼저 또는 함께 넣어 주세요.
+                  </p>
+                  <output id="local-file-status" class="launcher-status" data-state="waiting" aria-live="polite">
+                    실행 환경을 확인하고 있습니다.
+                  </output>
+                </div>
+
+                <div id="boot-console" class="boot-console" aria-hidden="true"></div>
+
+                <div id="start-progress" class="start-progress" aria-live="polite">
+                  <div class="start-progress-row">
+                    <span id="start-progress-label">실행 환경 확인 중</span>
+                    <span id="start-progress-percent" class="start-progress-percent">0%</span>
+                  </div>
+                  <div
+                    id="start-progress-track"
+                    class="start-progress-track"
+                    role="progressbar"
+                    aria-labelledby="start-progress-label"
+                    aria-valuemin="0"
+                    aria-valuemax="100"
+                    aria-valuenow="0"
+                  >
+                    <span id="start-progress-fill" class="start-progress-fill"></span>
+                  </div>
+                  <p id="start-progress-detail" class="start-progress-detail">필요한 파일을 확인하고 있습니다.</p>
+                </div>
+
+                <p class="start-mode-note" data-debug-only hidden>
+                  고속 실행은 진단 패널을 유지하면서 추적·진단 수집만 끕니다. 문제 재현이 필요하면 실행 중에도 다시 켤 수 있습니다.
+                </p>
+                <div class="start-actions">
+                  <button id="start-fast-game-button" class="win-button start-button" type="button" data-debug-only hidden disabled>준비 중</button>
+                  <button id="start-game-button" class="win-button start-button is-default" type="button" disabled>준비 중</button>
+                </div>
+                <button id="start-recovery-button" class="win-button start-recovery-button" type="button" hidden>이전 플레이 복구</button>
+              </div>
+              <footer class="win-statusbar">
+                <span class="win-status-cell">
+                  <svg class="win-status-icon" aria-hidden="true"><use href="#icon-lock"/></svg>
+                  파일은 이 탭 밖으로 전송되지 않습니다
+                </span>
+                <span id="launcher-build" class="win-status-cell is-build">build —</span>
+              </footer>
+            </section>
+
+            <div class="hero-more">
+              <ul class="hero-points">
+                <li>
+                  <strong>탭 밖으로 나가지 않는 파일</strong>
+                  선택한 바이트는 브라우저 메모리와 Worker 안에서만 처리됩니다.
+                </li>
+                <li>
+                  <strong>서버가 없는 실행 경로</strong>
+                  배포 서버는 HTML·JS·WASM만 내려줍니다. 받는 쪽 API가 없습니다.
+                </li>
+                <li>
+                  <strong>한 번 열면 오프라인에서도</strong>
+                  런타임 코드는 PWA 캐시에, 세이브는 이 브라우저 저장소에 남습니다.
+                </li>
+              </ul>
+              <dl class="hero-stats">
+                <div><dt>서버 전송</dt><dd>0<small>바이트</small></dd></div>
+                <div><dt>실행 대상</dt><dd>x86<small>PE32</small></dd></div>
+                <div><dt>런타임 코어</dt><dd>WASM<small>Rust</small></dd></div>
+                <div><dt>호환 대상</dt><dd>1<small>종 · 실험적</small></dd></div>
+              </dl>
+            </div>
+          </section>
+
+          <noscript>
+            <p class="noscript-note">이 런타임은 JavaScript와 WebAssembly가 켜져 있어야 동작합니다.</p>
+          </noscript>
+
+          <section id="how" class="section">
+            <header class="section-head">
+              <p class="section-kicker">01 · 작동 방식</p>
+              <h2 class="section-title">파일이 화면이 되기까지, 전부 이 탭 안에서</h2>
+              <p class="section-lead">
+                에뮬레이터 이미지를 내려받거나 서버에서 스트리밍하는 방식이 아닙니다.
+                실행 파일을 브라우저가 직접 읽고, 명령 하나하나를 호환 계층이 해석합니다.
+              </p>
+            </header>
+            <ol class="pipeline">
+              <li class="pipeline-step">
+                <span class="pipeline-index">1</span>
+                <h3>탑재</h3>
+                <p>고른 파일을 <code>File.arrayBuffer()</code>로 메모리에 읽습니다. URL로 만들거나 요청 본문에 싣지 않습니다.</p>
+                <span class="pipeline-where">메인 스레드</span>
+              </li>
+              <li class="pipeline-step">
+                <span class="pipeline-index">2</span>
+                <h3>로드</h3>
+                <p>PE 헤더와 섹션, 임포트 테이블을 해석해 가상 주소 공간에 이미지를 배치합니다.</p>
+                <span class="pipeline-where">Worker · WASM</span>
+              </li>
+              <li class="pipeline-step">
+                <span class="pipeline-index">3</span>
+                <h3>실행</h3>
+                <p>x86 명령을 인터프리트하고, 프로그램이 부르는 Win32 API는 호환 계층이 대신 응답합니다.</p>
+                <span class="pipeline-where">Worker · WASM</span>
+              </li>
+              <li class="pipeline-step">
+                <span class="pipeline-index">4</span>
+                <h3>출력</h3>
+                <p>그려진 프레임은 Canvas로, PCM과 MIDI는 Web Audio로, 세이브는 IndexedDB로 나갑니다.</p>
+                <span class="pipeline-where">브라우저 API</span>
+              </li>
+            </ol>
+
+            <div class="stack-figure">
+              <div class="stack" role="img" aria-label="런타임 계층 구조: 사용자 프로그램, Win32 호환 계층, x86 인터프리터와 가상 메모리, WebAssembly, 브라우저 순서로 쌓여 있습니다.">
+                <div class="stack-layer is-guest">
+                  <span class="stack-name">사용자 프로그램</span>
+                  <span class="stack-detail">직접 고른 32비트 실행 파일과 데이터 · 배포물에 없음</span>
+                </div>
+                <div class="stack-layer is-api">
+                  <span class="stack-name">Win32 호환 계층</span>
+                  <span class="stack-detail">
+                    <code>KERNEL32</code><code>USER32</code><code>GDI32</code><code>WINMM</code><code>DSOUND</code><code>DDRAW</code>
+                  </span>
+                </div>
+                <div class="stack-layer is-cpu">
+                  <span class="stack-name">x86 인터프리터 · 가상 메모리</span>
+                  <span class="stack-detail">PE 로더 · 레지스터와 플래그 · 가상 OS 타이머</span>
+                </div>
+                <div class="stack-layer is-wasm">
+                  <span class="stack-name">WebAssembly</span>
+                  <span class="stack-detail">Rust로 작성한 단일 모듈 · 전용 Worker에서 실행</span>
+                </div>
+                <div class="stack-layer is-host">
+                  <span class="stack-name">브라우저</span>
+                  <span class="stack-detail">Canvas · Web Audio · IndexedDB · Gamepad</span>
+                </div>
+              </div>
+              <aside class="wire-note">
+                <h3>네트워크 경계</h3>
+                <p>
+                  이 사이트가 주고받는 요청은 정적 파일을 받는 <code>GET</code>뿐입니다.
+                  업로드·변환·원격 캐시·화면 전송 경로는 구현되어 있지 않고,
+                  콘텐츠 보안 정책이 외부 출처로의 연결을 막습니다.
+                </p>
+                <p class="wire-check">
+                  직접 확인하려면 개발자 도구의 네트워크 탭을 열어 둔 채 파일을 골라 보세요.
+                  비행기 모드에서도 그대로 실행됩니다.
+                </p>
+              </aside>
+            </div>
+          </section>
+
+          <section id="env" class="section">
+            <header class="section-head">
+              <p class="section-kicker">02 · 환경 점검</p>
+              <h2 class="section-title">이 브라우저에서 쓸 수 있는 기능</h2>
+              <p class="section-lead">
+                방금 이 기기에서 확인한 결과입니다. 필수 항목만 통과하면 실행되고,
+                나머지는 있으면 더 편해지는 기능입니다.
+              </p>
+            </header>
+            <ul id="env-list" class="env-grid" aria-live="polite"></ul>
+            <p id="env-summary" class="env-summary"></p>
+          </section>
+
+          <section id="controls" class="section">
+            <header class="section-head">
+              <p class="section-kicker">03 · 조작</p>
+              <h2 class="section-title">키보드, 게임패드, 터치</h2>
+            </header>
+            <div class="control-grid">
+              <article class="control-card">
+                <h3>키보드</h3>
+                <dl class="key-list">
+                  <div><dt><kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd></dt><dd>이동</dd></div>
+                  <div><dt><kbd>Enter</kbd><kbd>Z</kbd></dt><dd>선택</dd></div>
+                  <div><dt><kbd>Esc</kbd><kbd>X</kbd></dt><dd>취소</dd></div>
+                  <div><dt><kbd>C</kbd></dt><dd>설명 보기</dd></div>
+                  <div><dt><kbd>F8</kbd></dt><dd>일시정지 · 재개</dd></div>
+                  <div><dt><kbd>F9</kbd></dt><dd>현재 화면을 PNG로 저장</dd></div>
+                </dl>
+              </article>
+              <article class="control-card">
+                <h3>게임패드</h3>
+                <dl class="key-list">
+                  <div><dt><kbd>D-pad</kbd><kbd>스틱</kbd></dt><dd>이동</dd></div>
+                  <div><dt><kbd>A</kbd></dt><dd>선택</dd></div>
+                  <div><dt><kbd>B</kbd></dt><dd>취소</dd></div>
+                  <div><dt><kbd>X</kbd></dt><dd>설명 보기</dd></div>
+                </dl>
+                <p class="control-note">표준 매핑 패드를 연결하면 자동으로 인식합니다. 버튼 번호는 실행 중 설정 탭에서 바꿀 수 있습니다.</p>
+              </article>
+              <article class="control-card">
+                <h3>터치</h3>
+                <dl class="key-list">
+                  <div><dt><kbd>가상 스틱</kbd></dt><dd>이동</dd></div>
+                  <div><dt><kbd>A</kbd><kbd>B</kbd><kbd>X</kbd></dt><dd>선택 · 취소 · 설명</dd></div>
+                </dl>
+                <p class="control-note">터치 기기에서는 화면 아래에 조작부가 나타납니다. 가로로 돌리면 화면 양옆으로 옮겨 갑니다.</p>
+              </article>
+            </div>
+          </section>
+
+          <section id="boundary" class="section">
+            <header class="section-head">
+              <p class="section-kicker">04 · 원칙</p>
+              <h2 class="section-title">호환 계층만 만듭니다</h2>
+              <p class="section-lead">
+                이 프로젝트가 배포하는 것은 독자 작성한 런타임 코드뿐입니다.
+                무엇을 하지 않는지가 곧 이 프로젝트의 정체성입니다.
+              </p>
+            </header>
+            <ul class="principle-grid">
+              <li class="principle">
+                <svg class="principle-icon" aria-hidden="true"><use href="#icon-box"/></svg>
+                <h3>자산을 담지 않습니다</h3>
+                <p>프로그램·리소스·음원은 이 사이트에도, 저장소에도 들어 있지 않습니다.</p>
+              </li>
+              <li class="principle">
+                <svg class="principle-icon" aria-hidden="true"><use href="#icon-lock"/></svg>
+                <h3>파일을 받지 않습니다</h3>
+                <p>업로드, 원격 저장, 서버 캐시 없이 현재 브라우저에서만 읽습니다.</p>
+              </li>
+              <li class="principle">
+                <svg class="principle-icon" aria-hidden="true"><use href="#icon-compass"/></svg>
+                <h3>구하는 길을 안내하지 않습니다</h3>
+                <p>파일을 구하는 방법이나 내려받을 위치는 제공하지 않습니다. 적법하게 보유한 파일만 사용해 주세요.</p>
+              </li>
+              <li class="principle">
+                <svg class="principle-icon" aria-hidden="true"><use href="#icon-disk"/></svg>
+                <h3>기록은 이 기기에 남습니다</h3>
+                <p>세이브와 자동 복구 데이터는 이 브라우저의 로컬 저장소에만 보관됩니다.</p>
+              </li>
+            </ul>
+            <div class="compat-card">
+              <div>
+                <h3>호환 상태</h3>
+                <p>
+                  현재 한 종의 프로그램을 실험적으로 지원합니다. 대상 명칭은 상호운용 대상을
+                  식별하기 위해 저장소의 호환 목록에만 적어 두었으며, 제휴·승인·공식 배포를 뜻하지 않습니다.
+                </p>
+              </div>
+              <a
+                class="ghost-link"
+                href="https://github.com/hunydev/windows-game-web-runtime/blob/main/docs/COMPATIBILITY.md"
+                target="_blank"
+                rel="noopener noreferrer"
+              >호환 목록 보기</a>
+            </div>
+          </section>
+
+          <section id="faq" class="section">
+            <header class="section-head">
+              <p class="section-kicker">05 · FAQ</p>
+              <h2 class="section-title">자주 묻는 질문</h2>
+            </header>
+            <div class="faq-list">
+              <details class="faq">
+                <summary>파일은 어디서 구하나요?</summary>
+                <p>제공하지도, 안내하지도 않습니다. 이 런타임은 이미 적법하게 보유한 파일을 실행하기 위한 도구입니다.</p>
+              </details>
+              <details class="faq">
+                <summary>고른 파일이 정말 서버로 가지 않나요?</summary>
+                <p>
+                  가지 않습니다. 파일은 URL이 되지 않고 요청 본문에도 실리지 않으며, 받는 쪽 엔드포인트 자체가 없습니다.
+                  한 번 접속한 뒤 네트워크를 끊고 실행해 보면 확인할 수 있습니다.
+                </p>
+              </details>
+              <details class="faq">
+                <summary>세이브는 어디에 저장되나요?</summary>
+                <p>
+                  이 브라우저의 IndexedDB에 원본 세이브 형식 그대로 저장됩니다. 실행 중 관리 패널의 세이브 탭에서
+                  슬롯별로 내보내고 불러올 수 있습니다. 사이트 데이터를 지우면 함께 사라지니 중요한 세이브는 내보내 두세요.
+                </p>
+              </details>
+              <details class="faq">
+                <summary>중간에 탭이 닫히면 어떻게 되나요?</summary>
+                <p>
+                  자동 복구가 최근 상태 여섯 개를 이 브라우저에만 순환 보관합니다. 다시 접속해 파일을 고르면
+                  런처에 이전 플레이 복구 버튼이 나타납니다. 인게임 세이브를 대체하지는 않습니다.
+                </p>
+              </details>
+              <details class="faq">
+                <summary>배경음이 기억과 다르게 들려요.</summary>
+                <p>
+                  MIDI 음악은 음색 파일에 따라 소리가 달라집니다. 가지고 있는 SF2 파일을 함께 넣으면 그 음색으로 합성하고,
+                  없으면 브라우저 기본 합성음으로 재생합니다. 음색 파일도 이 탭의 메모리에서만 쓰입니다.
+                </p>
+              </details>
+              <details class="faq">
+                <summary>휴대폰에서도 되나요?</summary>
+                <p>
+                  됩니다. 터치 조작부와 전체화면, 화면 꺼짐 방지를 지원합니다. 홈 화면에 추가하면 앱처럼 열립니다.
+                  다만 파일을 기기에 직접 가지고 있어야 합니다.
+                </p>
+              </details>
+            </div>
+          </section>
+
+          <footer class="landing-footer">
+            <div class="footer-brand">
+              <svg class="brand-mark" aria-hidden="true"><use href="#icon-brand"/></svg>
+              <div>
+                <strong>Windows Game Web Runtime</strong>
+                <p>독자 구현 소스는 MIT License로 공개합니다. 공식 배포판이 아니며 원 제작사·권리자와 제휴되어 있지 않습니다.</p>
+              </div>
+            </div>
+            <div class="footer-links">
+              <a
+                href="https://github.com/hunydev/windows-game-web-runtime"
+                target="_blank"
+                rel="noopener noreferrer"
+              >소스 코드</a>
+              <a
+                href="https://github.com/hunydev/windows-game-web-runtime/blob/main/docs/ARCHITECTURE.md"
+                target="_blank"
+                rel="noopener noreferrer"
+              >데이터 흐름</a>
+              <a
+                href="https://github.com/hunydev/windows-game-web-runtime/blob/main/docs/ASSET_POLICY.md"
+                target="_blank"
+                rel="noopener noreferrer"
+              >자산 정책</a>
+              <button class="footer-button" type="button" data-license-target="runtime">오픈소스 라이선스</button>
+              <button class="footer-button" type="button" data-license-target="rights">권리 안내</button>
+            </div>
+          </footer>
         </div>
       </div>
       <button id="release-toggle" class="release-toggle" type="button" aria-controls="release-panel" aria-expanded="false">관리</button>

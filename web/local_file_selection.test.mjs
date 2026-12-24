@@ -4,6 +4,8 @@ import test from "node:test";
 
 import {
   collectLocalRuntimeFiles,
+  createLocalRuntimeSelection,
+  isSupportedLocalRuntimeFileName,
   readLocalRuntimeFiles,
 } from "./local_file_selection.js";
 
@@ -15,7 +17,20 @@ test("exposes separate file and recursive folder pickers", async () => {
     html,
     /id="runtime-folder-input"[\s\S]*?\bwebkitdirectory\b[\s\S]*?\bmultiple\b/u,
   );
-  assert.match(html, /for="runtime-folder-input">폴더 선택<\/label>/u);
+  assert.match(html, /data-pick="runtime-files-input"[^>]*>파일 선택<\/button>/u);
+  assert.match(html, /data-pick="runtime-folder-input"[^>]*>폴더 선택<\/button>/u);
+});
+
+test("lists one launcher slot per supported format", async () => {
+  const html = await readFile(new URL("./index.html", import.meta.url), "utf8");
+  const slots = [...html.matchAll(/data-slot="(\.[a-z0-9]+)"/gu)].map((match) => match[1]);
+
+  assert.deepEqual(slots, [".exe", ".fld", ".wlk", ".mlk", ".sf2"]);
+  for (const slot of slots) {
+    assert.equal(isSupportedLocalRuntimeFileName(`FILE${slot.toUpperCase()}`), true);
+  }
+  assert.equal(isSupportedLocalRuntimeFileName("readme.txt"), false);
+  assert.equal(isSupportedLocalRuntimeFileName("no-extension"), false);
 });
 
 test("reads one complete runtime set selected from a folder", async () => {
@@ -81,6 +96,69 @@ test("rejects empty and oversized supported files", () => {
     ]),
     /\.exe 파일 크기를 처리할 수 없습니다/u,
   );
+});
+
+test("accumulates a runtime set across several picks", async () => {
+  const selection = createLocalRuntimeSelection();
+
+  assert.deepEqual(selection.snapshot().missing, [".exe", ".fld", ".wlk", ".mlk"]);
+  assert.equal(selection.snapshot().complete, false);
+
+  const first = selection.add([
+    fakeFile("runtime.exe", [1]),
+    fakeFile("notes.txt", [9]),
+  ]);
+  assert.deepEqual(first, { accepted: [".exe"], replaced: [], ignored: 1 });
+  assert.deepEqual(selection.snapshot().missing, [".fld", ".wlk", ".mlk"]);
+
+  selection.add([fakeFile("field.fld", [2]), fakeFile("audio.wlk", [3])]);
+  const last = selection.add([fakeFile("music.mlk", [4]), fakeFile("local.sf2", [5])]);
+  assert.deepEqual(last.accepted, [".mlk", ".sf2"]);
+
+  const snapshot = selection.snapshot();
+  assert.equal(snapshot.complete, true);
+  assert.deepEqual(snapshot.missing, []);
+  assert.deepEqual(
+    snapshot.slots.map((slot) => [slot.extension, slot.required, slot.file?.name ?? null]),
+    [
+      [".exe", true, "runtime.exe"],
+      [".fld", true, "field.fld"],
+      [".wlk", true, "audio.wlk"],
+      [".mlk", true, "music.mlk"],
+      [".sf2", false, "local.sf2"],
+    ],
+  );
+
+  const loaded = await readLocalRuntimeFiles(selection.files());
+  assert.deepEqual([...loaded.runtimeAssets.executable], [1]);
+  assert.deepEqual([...loaded.runtimeAssets.midiData], [4]);
+  assert.deepEqual([...loaded.soundFont], [5]);
+});
+
+test("a later pick replaces the same format and a rejected batch changes nothing", () => {
+  const selection = createLocalRuntimeSelection();
+  selection.add([fakeFile("old.exe", [1]), fakeFile("field.fld", [2])]);
+
+  const replaced = selection.add([fakeFile("new.exe", [7, 7], "Game/new.exe")]);
+  assert.deepEqual(replaced.replaced, [".exe"]);
+  assert.deepEqual(selection.snapshot().slots[0].file, {
+    name: "new.exe",
+    path: "Game/new.exe",
+    size: 2,
+  });
+
+  assert.throws(
+    () => selection.add([
+      fakeFile("audio.wlk", [3]),
+      fakeFile("a.mlk", [4]),
+      fakeFile("b.mlk", [5]),
+    ]),
+    /\.mlk 파일은 하나만 선택해 주세요/u,
+  );
+  assert.deepEqual(selection.snapshot().missing, [".wlk", ".mlk"]);
+
+  selection.clear();
+  assert.deepEqual(selection.files(), []);
 });
 
 function fakeFile(name, bytes, webkitRelativePath = "", size = bytes.length) {

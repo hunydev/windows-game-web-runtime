@@ -11,7 +11,11 @@ import { createNavigationGuard } from "./navigation_guard.js";
 import { browserCodeToVirtualKey, createCompatibilityRuntime } from "./runtime.js?protocol=runtime-worker-v2";
 import { createCompatibilityWorkerRuntime } from "./runtime_client.js?protocol=runtime-worker-v2";
 import { buildStopDetail, decodeIndirectControlTransfer } from "./debug_triage.js";
-import { readLocalRuntimeFiles } from "./local_file_selection.js";
+import {
+  createLocalRuntimeSelection,
+  readLocalRuntimeFiles,
+} from "./local_file_selection.js";
+import { launcher } from "./launcher.js";
 
 const screenPanel = document.getElementById("screen-panel");
 const pauseOverlay = document.getElementById("pause-overlay");
@@ -39,6 +43,10 @@ const releaseUpdateStatus = await ensureLatestRelease({ debug: debugRuntimeEnabl
 if (releaseUpdateStatus.status === "reloading") {
   await new Promise(() => {});
 }
+// The licence dialogs are reachable from the landing page, so bind them before
+// the runtime exists.
+setupLicenseModal();
+scheduleEarlyReleaseCache();
 const RUNTIME_SETTINGS_KEY = "windows-game-web-runtime-settings-v2";
 const RUNTIME_SETTINGS_VERSION = 2;
 const DEBUG_CHECKPOINT_DB_NAME = "windows-game-web-runtime-checkpoints";
@@ -318,6 +326,9 @@ function setStartProgress(progress = {}) {
   startProgressPercent = percent;
   const label = String(progress.label ?? "준비 중");
   const detail = String(progress.detail ?? "");
+  if (updateText) {
+    launcher.logProgress({ percent, label, detail, error: Boolean(progress.error) });
+  }
   const progressRoot = document.getElementById("start-progress");
   const labelNode = document.getElementById("start-progress-label");
   const percentNode = document.getElementById("start-progress-percent");
@@ -354,12 +365,16 @@ function setStartProgress(progress = {}) {
 function showStartPreparationError(error) {
   const message = String(error?.message ?? error);
   const staleReleaseCsp = isStaleReleaseCspError(message);
+  const networkFailure = /failed to fetch|networkerror|load failed|network/i.test(message);
+  launcher.setStage("error");
   setStartProgress({
     percent: Math.max(startProgressPercent, 1),
     label: "준비 실패",
     detail: staleReleaseCsp
       ? "이전 배포 캐시가 감지되었습니다. 업데이트 적용을 누르면 최신 실행 환경으로 다시 시작합니다."
-      : `네트워크 상태를 확인한 뒤 다시 시도해 주세요. ${message}`,
+      : networkFailure
+        ? `네트워크 상태를 확인한 뒤 다시 시도해 주세요. ${message}`
+        : `런타임을 준비하지 못했습니다. 고른 파일이 호환 대상인지 확인한 뒤 다시 시도해 주세요. ${message}`,
     error: true,
   });
   const button = document.getElementById("start-game-button");
@@ -574,49 +589,84 @@ function createLocalOnlyUsageObserver() {
 function waitForLocalRuntimeFiles() {
   const fileInput = document.getElementById("runtime-files-input");
   const folderInput = document.getElementById("runtime-folder-input");
-  const status = document.getElementById("local-file-status");
-  const inputs = [fileInput, folderInput].filter(Boolean);
-  if (inputs.length !== 2) {
+  if (!fileInput || !folderInput) {
     return Promise.reject(new Error("로컬 파일 또는 폴더 선택 입력을 찾을 수 없습니다."));
   }
-  setLocalFileInputsDisabled(inputs, false);
+  const selection = createLocalRuntimeSelection();
+  launcher.renderSlots(selection.snapshot());
+  launcher.setStage("mount");
+  launcher.setPickersEnabled(true);
+  launcher.setFileStatus(
+    "waiting",
+    "파일 여러 개 또는 파일이 든 폴더를 넣어 주세요. 한 번에 다 넣지 않아도 됩니다.",
+  );
   setStartProgress({
     percent: 4,
     label: "로컬 파일 또는 폴더 선택 대기 중",
     detail: "필요한 파일은 서버로 보내지 않고 이 브라우저 탭 안에서만 읽습니다.",
   });
   return new Promise((resolve) => {
-    for (const input of inputs) {
-      input.addEventListener("change", async () => {
-        const files = [...(input.files ?? [])];
-        const sourceLabel = input === folderInput ? "폴더" : "선택 항목";
-        input.value = "";
-        if (status) {
-          status.textContent = `${sourceLabel}의 로컬 파일을 확인하고 있습니다.`;
-          status.dataset.state = "waiting";
+    let reading = false;
+    launcher.onFiles(async (files, sourceLabel, { truncated = false } = {}) => {
+      if (reading) {
+        return;
+      }
+      launcher.setFileStatus("waiting", `${sourceLabel}의 로컬 파일을 확인하고 있습니다.`);
+      try {
+        const added = selection.add(files);
+        const snapshot = selection.snapshot();
+        launcher.renderSlots(snapshot);
+        if (!added.accepted.length) {
+          launcher.setFileStatus(
+            "error",
+            truncated
+              ? `${sourceLabel}이 너무 커서 일부만 살펴봤습니다. 게임 파일이 든 폴더를 직접 넣어 주세요.`
+              : `${sourceLabel}에서 지원 형식(EXE, FLD, WLK, MLK, SF2)을 찾지 못했습니다.`,
+          );
+          return;
         }
-        try {
-          const selection = await readLocalRuntimeFiles(files);
-          setLocalFileInputsDisabled(inputs, true);
-          if (status) {
-            status.textContent = `${sourceLabel}에서 필수 파일 4개를 브라우저 메모리로 읽었습니다.`;
-            status.dataset.state = "ready";
-          }
-          resolve(selection);
-        } catch (error) {
-          if (status) {
-            status.textContent = String(error?.message ?? error);
-            status.dataset.state = "error";
-          }
+        if (!snapshot.complete) {
+          launcher.setFileStatus(
+            "waiting",
+            `${formatLocalExtensions(added.accepted)} 확인. 남은 필수 형식: ${formatLocalExtensions(snapshot.missing)}`,
+          );
+          return;
         }
-      });
-    }
+        reading = true;
+        launcher.setPickersEnabled(false);
+        const loaded = await readLocalRuntimeFiles(selection.files());
+        launcher.setFileStatus(
+          "ready",
+          loaded.soundFont
+            ? "필수 파일 4개와 SF2를 브라우저 메모리로 읽었습니다."
+            : "필수 파일 4개를 브라우저 메모리로 읽었습니다.",
+        );
+        launcher.setStage("boot");
+        resolve(loaded);
+      } catch (error) {
+        reading = false;
+        launcher.setPickersEnabled(true);
+        launcher.setFileStatus("error", String(error?.message ?? error));
+      }
+    });
   });
 }
 
-function setLocalFileInputsDisabled(inputs, disabled) {
-  for (const input of inputs) {
-    input.disabled = disabled;
+function formatLocalExtensions(extensions) {
+  return extensions.map((extension) => extension.slice(1).toUpperCase()).join(", ");
+}
+
+function scheduleEarlyReleaseCache() {
+  // Warm the offline cache while the visitor is still choosing files so the
+  // runtime boots from disk afterwards. Skipped on metered connections.
+  if (releaseUpdateStatus.status !== "current" || navigator.connection?.saveData) {
+    return;
+  }
+  const register = () => void registerReleaseServiceWorker({ debug: debugRuntimeEnabled });
+  if (typeof window.requestIdleCallback === "function") {
+    window.requestIdleCallback(register, { timeout: 4_000 });
+  } else {
+    window.setTimeout(register, 1_500);
   }
 }
 
@@ -2334,7 +2384,6 @@ function setupReleasePanel() {
   setupSaveTransferControls();
   setupReleaseSettings();
   setupRecoveryControls();
-  setupLicenseModal();
   if (isLocalDevelopmentHost(window.location)) {
     setOpen(true);
   }
@@ -4200,6 +4249,16 @@ function clearRuntimeTimer() {
   runtimeRunning = false;
 }
 
+function requestPersistentStorage() {
+  // Ask the browser not to evict saves and recovery points under storage
+  // pressure. Purely local; the answer only affects eviction policy.
+  try {
+    void navigator.storage?.persist?.()?.catch?.(() => false);
+  } catch {
+    // Unsupported or blocked: saves keep the default best-effort policy.
+  }
+}
+
 function attachRuntimeFrameHandler() {
   if (runtime.isWorkerRuntime) {
     runtime.setFrameHandler(handleWorkerRuntimeMessage);
@@ -4236,6 +4295,7 @@ function setupStartGate() {
       ? "고속 실행 또는 정밀 디버그를 선택하면 오디오 권한을 활성화하고 게임을 시작합니다."
       : "시작하기를 누르면 브라우저 오디오 권한을 활성화하고 게임을 시작합니다.",
   });
+  launcher.setStage("ready");
   button.disabled = false;
   button.textContent = debugRuntimeEnabled ? "정밀 디버그" : "시작하기";
   if (fastButton && debugRuntimeEnabled) {
@@ -4334,6 +4394,8 @@ async function startGame(
     button.textContent = "게임 시작 중";
   }
   gate?.classList.add("is-hidden");
+  launcher.setStage("running");
+  requestPersistentStorage();
   paused = false;
   autoPausedReason = null;
   updatePausePresentation();

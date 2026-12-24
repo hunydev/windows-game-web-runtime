@@ -6,7 +6,7 @@
   "scripts": {
     "build:release": "node build_release.mjs",
     "serve": "node serve.mjs",
-    "test": "node --test local_file_selection.test.mjs",
+    "test": "node --test",
     "verify:boundary": "node ../scripts/audit-copyright-boundary.mjs"
   },
   "dependencies": {

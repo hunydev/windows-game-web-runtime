@@ -7,8 +7,8 @@
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#111111",
-  "theme_color": "#111111",
+  "background_color": "#0b0d11",
+  "theme_color": "#0b0d11",
   "orientation": "any",
   "icons": [
     {
@@ -17,5 +17,9 @@
       "type": "image/svg+xml",
       "purpose": "any"
     }
+  ],
+  "categories": [
+    "games",
+    "utilities"
   ]
 }

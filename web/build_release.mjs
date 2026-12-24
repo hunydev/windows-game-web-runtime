@@ -19,6 +19,8 @@ const firstPartyFiles = [
   "audio.js",
   "debug_triage.js",
   "local_file_selection.js",
+  "local_file_drop.js",
+  "launcher.js",
 ];
 const staticFiles = [
   "index.html",
