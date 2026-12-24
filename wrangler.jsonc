@@ -1,0 +1,16 @@
+// Static-asset deployment of the release build (web/dist).
+// There is no Worker script: the site is HTML, JavaScript and WASM only,
+// and response headers come from the generated web/dist/_headers file.
+{
+  "name": "runtime-huny-dev",
+  "compatibility_date": "2026-12-24",
+  "assets": {
+    "directory": "./web/dist",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "none"
+  },
+  "routes": [{ "pattern": "runtime.huny.dev", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": true }
+}

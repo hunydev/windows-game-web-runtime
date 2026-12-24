@@ -56,7 +56,12 @@ async function networkFirstNavigation(request) {
 
 async function cacheFirst(request) {
   const cache = await caches.open(CACHE_NAME);
-  const cached = await cache.match(request, { ignoreVary: true });
+  // Module specifiers carry a protocol query (`runtime.js?protocol=...`) while
+  // the precache list stores bare paths. Each release has its own cache, so a
+  // query-insensitive match can only ever return this release's file.
+  const cached =
+    (await cache.match(request, { ignoreVary: true })) ??
+    (await cache.match(request, { ignoreVary: true, ignoreSearch: true }));
   if (cached) {
     return cached;
   }
