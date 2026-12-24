@@ -30,6 +30,7 @@
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="stylesheet" href="./styles.css">
     <link rel="modulepreload" href="./launcher.js">
+    <link rel="modulepreload" href="./game_catalog.js">
     <link rel="modulepreload" href="./local_file_selection.js">
     <link rel="modulepreload" href="./local_file_drop.js">
     <link rel="modulepreload" href="./release_update.js">
@@ -156,7 +157,7 @@
               <p class="hero-lead">
                 독자 구현한 PE 로더와 x86 인터프리터, Win32 호환 계층이 WebAssembly 위에서
                 실행 파일을 직접 해석합니다. 설치도, 업로드도, 변환도 없습니다.
-                본인이 보유한 파일을 고르면 그 자리에서 부팅됩니다.
+                게임을 고르고 본인이 보유한 파일을 넣으면 그 자리에서 부팅됩니다.
               </p>
             </div>
 
@@ -172,12 +173,37 @@
               </header>
               <div class="win-body">
                 <ol class="launcher-steps" aria-label="시작 단계">
-                  <li data-step="mount"><span>1</span>파일 탑재</li>
-                  <li data-step="boot"><span>2</span>런타임 부팅</li>
-                  <li data-step="run"><span>3</span>실행</li>
+                  <li data-step="game"><span class="step-num">1</span><span class="step-label">게임 선택</span></li>
+                  <li data-step="mount"><span class="step-num">2</span><span class="step-label">파일 탑재</span></li>
+                  <li data-step="boot"><span class="step-num">3</span><span class="step-label">부팅</span></li>
+                  <li data-step="run"><span class="step-num">4</span><span class="step-label">실행</span></li>
                 </ol>
 
+                <div class="game-picker">
+                  <p id="game-picker-title" class="game-picker-title">실행할 게임을 고르세요</p>
+                  <div class="game-box">
+                    <div id="game-list" class="game-list" role="radiogroup" aria-labelledby="game-picker-title"></div>
+                    <p class="game-more">
+                      <span class="game-more-mark" aria-hidden="true">+</span>
+                      지원 게임은 차례로 추가됩니다
+                    </p>
+                  </div>
+                  <p class="game-disclaimer">
+                    명칭은 호환 대상을 식별하기 위한 것이며 제휴, 승인 또는 공식 배포를 뜻하지 않습니다.
+                    게임 파일은 제공하지 않으며 본인이 보유한 파일로만 실행합니다.
+                  </p>
+                  <div class="game-actions">
+                    <button id="game-next-button" class="win-button is-default" type="button" disabled>다음: 파일 탑재</button>
+                  </div>
+                </div>
+
                 <div class="local-file-picker">
+                  <div id="launcher-target" class="launcher-target">
+                    <span class="launcher-target-label">대상</span>
+                    <strong class="launcher-target-title" data-target-title>—</strong>
+                    <span class="game-badge" data-target-status></span>
+                    <button id="game-change-button" class="win-button is-small" type="button">변경</button>
+                  </div>
                   <div id="runtime-dropzone" class="dropzone">
                     <p class="dropzone-title">게임 폴더나 파일을 여기에 끌어다 놓으세요</p>
                     <p class="dropzone-sub">또는 직접 고르기</p>
@@ -208,41 +234,9 @@
                     aria-describedby="runtime-files-help local-file-status"
                     disabled
                   >
-                  <ul id="runtime-slot-list" class="slot-list" aria-label="필요한 로컬 파일">
-                    <li class="slot" data-slot=".exe" data-state="empty">
-                      <span class="slot-check" aria-hidden="true"></span>
-                      <span class="slot-ext">EXE</span>
-                      <span class="slot-role">실행 파일</span>
-                      <span class="slot-file" data-slot-file>필수</span>
-                    </li>
-                    <li class="slot" data-slot=".fld" data-state="empty">
-                      <span class="slot-check" aria-hidden="true"></span>
-                      <span class="slot-ext">FLD</span>
-                      <span class="slot-role">필드 데이터</span>
-                      <span class="slot-file" data-slot-file>필수</span>
-                    </li>
-                    <li class="slot" data-slot=".wlk" data-state="empty">
-                      <span class="slot-check" aria-hidden="true"></span>
-                      <span class="slot-ext">WLK</span>
-                      <span class="slot-role">효과음 묶음</span>
-                      <span class="slot-file" data-slot-file>필수</span>
-                    </li>
-                    <li class="slot" data-slot=".mlk" data-state="empty">
-                      <span class="slot-check" aria-hidden="true"></span>
-                      <span class="slot-ext">MLK</span>
-                      <span class="slot-role">음악 묶음</span>
-                      <span class="slot-file" data-slot-file>필수</span>
-                    </li>
-                    <li class="slot is-optional" data-slot=".sf2" data-state="empty">
-                      <span class="slot-check" aria-hidden="true"></span>
-                      <span class="slot-ext">SF2</span>
-                      <span class="slot-role">음색 파일</span>
-                      <span class="slot-file" data-slot-file>선택</span>
-                    </li>
-                  </ul>
+                  <ul id="runtime-slot-list" class="slot-list" aria-label="필요한 로컬 파일"></ul>
                   <p id="runtime-files-help" class="launcher-help">
-                    필수 4개가 모두 채워지면 바로 부팅합니다. 여러 번에 나눠 넣어도 됩니다.
-                    SF2는 선택 사항이며, 쓰려면 나머지보다 먼저 또는 함께 넣어 주세요.
+                    필수 형식이 모두 채워지면 바로 부팅합니다. 여러 번에 나눠 넣어도 됩니다.
                   </p>
                   <output id="local-file-status" class="launcher-status" data-state="waiting" aria-live="polite">
                     실행 환경을 확인하고 있습니다.
@@ -307,7 +301,7 @@
                 <div><dt>서버 전송</dt><dd>0<small>바이트</small></dd></div>
                 <div><dt>실행 대상</dt><dd>x86<small>PE32</small></dd></div>
                 <div><dt>런타임 코어</dt><dd>WASM<small>Rust</small></dd></div>
-                <div><dt>호환 대상</dt><dd>1<small>종 · 실험적</small></dd></div>
+                <div><dt>호환 대상</dt><dd><span data-catalog-count>1</span><small>종 · 실험적</small></dd></div>
               </dl>
             </div>
           </section>
@@ -478,9 +472,10 @@
               <div>
                 <h3>호환 상태</h3>
                 <p>
-                  현재 한 종의 프로그램을 실험적으로 지원합니다. 대상 명칭은 상호운용 대상을
-                  식별하기 위해 저장소의 호환 목록에만 적어 두었으며, 제휴·승인·공식 배포를 뜻하지 않습니다.
+                  지원 대상은 런처의 게임 선택 목록과 저장소의 호환 목록에 적혀 있습니다. 명칭은
+                  상호운용 대상을 식별하기 위한 것이며 제휴·승인·공식 배포를 뜻하지 않습니다.
                 </p>
+                <ul id="compat-games" class="compat-games" aria-label="지원 대상"></ul>
               </div>
               <a
                 class="ghost-link"
@@ -497,6 +492,13 @@
               <h2 class="section-title">자주 묻는 질문</h2>
             </header>
             <div class="faq-list">
+              <details class="faq">
+                <summary>어떤 게임을 실행할 수 있나요?</summary>
+                <p>
+                  런처의 게임 선택 목록에 있는 대상만 실행할 수 있습니다. 지금은 실험적 지원 단계이며,
+                  호환 계층이 넓어지는 대로 목록에 추가됩니다. 목록에 없는 프로그램의 파일은 부팅되지 않습니다.
+                </p>
+              </details>
               <details class="faq">
                 <summary>파일은 어디서 구하나요?</summary>
                 <p>제공하지도, 안내하지도 않습니다. 이 런타임은 이미 적법하게 보유한 파일을 실행하기 위한 도구입니다.</p>
@@ -619,7 +621,7 @@
                 </div>
               </div>
             </div>
-            <p class="release-fineprint">호환 대상 이름은 문서의 호환 목록에서 식별 목적으로만 사용합니다.</p>
+            <p class="release-fineprint">호환 대상 이름은 게임 선택 목록과 문서의 호환 목록에서 식별 목적으로만 사용합니다.</p>
           </section>
           <section class="release-section" data-release-section="saves">
             <div class="save-actions" aria-label="세이브 이동">

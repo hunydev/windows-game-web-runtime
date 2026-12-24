@@ -21,6 +21,7 @@ const firstPartyFiles = [
   "local_file_selection.js",
   "local_file_drop.js",
   "launcher.js",
+  "game_catalog.js",
 ];
 const staticFiles = [
   "index.html",
