@@ -592,23 +592,43 @@ function waitForLocalRuntimeFiles() {
   if (!fileInput || !folderInput) {
     return Promise.reject(new Error("로컬 파일 또는 폴더 선택 입력을 찾을 수 없습니다."));
   }
-  const selection = createLocalRuntimeSelection();
-  launcher.renderSlots(selection.snapshot());
-  launcher.setStage("mount");
-  launcher.setPickersEnabled(true);
-  launcher.setFileStatus(
-    "waiting",
-    "파일 여러 개 또는 파일이 든 폴더를 넣어 주세요. 한 번에 다 넣지 않아도 됩니다.",
-  );
+  let game = null;
+  let selection = null;
+  let reading = false;
+  launcher.setStage("select");
+  launcher.setGameSelectionEnabled(true);
   setStartProgress({
     percent: 4,
-    label: "로컬 파일 또는 폴더 선택 대기 중",
-    detail: "필요한 파일은 서버로 보내지 않고 이 브라우저 탭 안에서만 읽습니다.",
+    label: "게임 선택 대기 중",
+    detail: "실행할 게임을 고르면 필요한 파일 형식을 안내합니다.",
+  });
+  // The visitor can come back and pick another game until the files are read.
+  launcher.onGameChosen((chosen) => {
+    if (reading) {
+      return;
+    }
+    if (chosen.id !== game?.id) {
+      game = chosen;
+      selection = createLocalRuntimeSelection(game.files);
+      launcher.showTarget(game);
+      launcher.log(`대상 — ${game.title}`, "ok", " OK ");
+    }
+    launcher.renderSlots(selection.snapshot());
+    launcher.setStage("mount");
+    launcher.setPickersEnabled(true);
+    launcher.setFileStatus(
+      "waiting",
+      "파일 여러 개 또는 파일이 든 폴더를 넣어 주세요. 한 번에 다 넣지 않아도 됩니다.",
+    );
+    setStartProgress({
+      percent: 4,
+      label: "로컬 파일 또는 폴더 선택 대기 중",
+      detail: "필요한 파일은 서버로 보내지 않고 이 브라우저 탭 안에서만 읽습니다.",
+    });
   });
   return new Promise((resolve) => {
-    let reading = false;
     launcher.onFiles(async (files, sourceLabel, { truncated = false } = {}) => {
-      if (reading) {
+      if (reading || !selection) {
         return;
       }
       launcher.setFileStatus("waiting", `${sourceLabel}의 로컬 파일을 확인하고 있습니다.`);
@@ -621,7 +641,7 @@ function waitForLocalRuntimeFiles() {
             "error",
             truncated
               ? `${sourceLabel}이 너무 커서 일부만 살펴봤습니다. 게임 파일이 든 폴더를 직접 넣어 주세요.`
-              : `${sourceLabel}에서 지원 형식(EXE, FLD, WLK, MLK, SF2)을 찾지 못했습니다.`,
+              : `${sourceLabel}에서 지원 형식(${formatLocalExtensions(game.files.map((file) => file.extension))})을 찾지 못했습니다.`,
           );
           return;
         }
@@ -638,8 +658,8 @@ function waitForLocalRuntimeFiles() {
         launcher.setFileStatus(
           "ready",
           loaded.soundFont
-            ? "필수 파일 4개와 SF2를 브라우저 메모리로 읽었습니다."
-            : "필수 파일 4개를 브라우저 메모리로 읽었습니다.",
+            ? "필수 파일과 SF2를 브라우저 메모리로 읽었습니다."
+            : "필수 파일을 브라우저 메모리로 읽었습니다.",
         );
         launcher.setStage("boot");
         resolve(loaded);

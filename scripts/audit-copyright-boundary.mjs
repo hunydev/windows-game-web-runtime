@@ -5,6 +5,14 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const allowedCompatibilityFile = "docs/COMPATIBILITY.md";
+// The launcher's game list names the same targets as the compatibility list.
+// No other tracked or released file may.
+const allowedCatalogFile = "web/game_catalog.js";
+const allowedTitleFiles = new Set([
+  allowedCompatibilityFile,
+  allowedCatalogFile,
+  "web/dist/game_catalog.js",
+]);
 const title = String.fromCodePoint(0xd658, 0xc138, 0xcde8, 0xd638, 0xc804);
 const forbiddenTerms = [
   ["h", "w", "a", "n", "s", "e"].join(""),
@@ -83,15 +91,18 @@ for (const relative of tracked) {
   const text = decodeText(bytes);
   if (text?.includes(title)) titleLocations.push(relative);
 }
-if (titleLocations.length !== 1 || titleLocations[0] !== allowedCompatibilityFile) {
-  failures.push(`compatibility title must occur only in ${allowedCompatibilityFile}: ${titleLocations.join(", ") || "none"}`);
+if (
+  !titleLocations.includes(allowedCompatibilityFile) ||
+  titleLocations.some((relative) => !allowedTitleFiles.has(relative))
+) {
+  failures.push(`compatibility title must occur in ${allowedCompatibilityFile} and otherwise only in ${allowedCatalogFile}: ${titleLocations.join(", ") || "none"}`);
 }
 
 if (failures.length) {
   for (const failure of failures) console.error(`boundary audit: ${failure}`);
   process.exitCode = 1;
 } else {
-  console.log(`boundary audit ok: tracked=${tracked.length}, title_scope=${allowedCompatibilityFile}`);
+  console.log(`boundary audit ok: tracked=${tracked.length}, title_scope=${titleLocations.join(",")}`);
 }
 
 function checkName(relative, scope) {
@@ -113,7 +124,7 @@ function checkMagic(relative, bytes) {
 }
 
 function checkText(relative, text, { release = false } = {}) {
-  if (relative !== allowedCompatibilityFile && text.includes(title)) {
+  if (!allowedTitleFiles.has(relative) && text.includes(title)) {
     failures.push(`compatibility title outside list: ${relative}`);
   }
   if (forbiddenName.test(text)) failures.push(`prohibited game-specific name in ${relative}`);

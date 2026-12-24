@@ -21,12 +21,19 @@ test("exposes separate file and recursive folder pickers", async () => {
   assert.match(html, /data-pick="runtime-folder-input"[^>]*>폴더 선택<\/button>/u);
 });
 
-test("lists one launcher slot per supported format", async () => {
+test("asks for the game before the files and leaves the slots to the catalog", async () => {
   const html = await readFile(new URL("./index.html", import.meta.url), "utf8");
-  const slots = [...html.matchAll(/data-slot="(\.[a-z0-9]+)"/gu)].map((match) => match[1]);
 
-  assert.deepEqual(slots, [".exe", ".fld", ".wlk", ".mlk", ".sf2"]);
-  for (const slot of slots) {
+  // Slot rows come from the chosen game's file set, not from the markup.
+  assert.match(html, /<ul id="runtime-slot-list"[^>]*><\/ul>/u);
+  assert.doesNotMatch(html, /data-slot="/u);
+  assert.ok(html.indexOf('id="game-list"') > 0);
+  assert.ok(html.indexOf('id="game-list"') < html.indexOf('id="runtime-dropzone"'));
+  assert.deepEqual(
+    [...html.matchAll(/<li data-step="([a-z]+)"/gu)].map((match) => match[1]),
+    ["game", "mount", "boot", "run"],
+  );
+  for (const slot of [".exe", ".fld", ".wlk", ".mlk", ".sf2"]) {
     assert.equal(isSupportedLocalRuntimeFileName(`FILE${slot.toUpperCase()}`), true);
   }
   assert.equal(isSupportedLocalRuntimeFileName("readme.txt"), false);

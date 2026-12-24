@@ -9,7 +9,7 @@ export const LOCAL_RUNTIME_SLOTS = Object.freeze([
 const REQUIRED_EXTENSIONS = Object.freeze(
   LOCAL_RUNTIME_SLOTS.filter((slot) => slot.required).map((slot) => slot.extension),
 );
-const SUPPORTED_EXTENSIONS = new Set(LOCAL_RUNTIME_SLOTS.map((slot) => slot.extension));
+const SUPPORTED_EXTENSIONS = supportedExtensions(LOCAL_RUNTIME_SLOTS);
 const MAX_LOCAL_FILE_SIZE = 256 * 1024 * 1024;
 
 export async function readLocalRuntimeFiles(files) {
@@ -42,13 +42,15 @@ export function collectLocalRuntimeFiles(files) {
  * Accumulates local files across several picks or drops so a user can fill
  * the required formats one at a time. Bytes are not read here; the caller
  * passes `files()` to `readLocalRuntimeFiles` once the set is complete.
+ * `slots` is the file set of the chosen game (extension, key, required).
  */
-export function createLocalRuntimeSelection() {
+export function createLocalRuntimeSelection(slots = LOCAL_RUNTIME_SLOTS) {
   const byExtension = new Map();
+  const supported = supportedExtensions(slots);
 
   function add(files) {
     // Validate the whole batch first so a rejected batch changes nothing.
-    const batch = scanLocalRuntimeFiles(files);
+    const batch = scanLocalRuntimeFiles(files, supported);
     const accepted = [];
     const replaced = [];
     for (const [extension, file] of batch.byExtension) {
@@ -62,21 +64,21 @@ export function createLocalRuntimeSelection() {
   }
 
   function snapshot() {
-    const slots = LOCAL_RUNTIME_SLOTS.map((slot) => {
+    const filled = slots.map((slot) => {
       const file = byExtension.get(slot.extension) ?? null;
       return {
         extension: slot.extension,
         key: slot.key,
-        required: slot.required,
+        required: Boolean(slot.required),
         file: file
           ? { name: String(file.name), path: localFilePath(file), size: Number(file.size) }
           : null,
       };
     });
-    const missing = slots
+    const missing = filled
       .filter((slot) => slot.required && !slot.file)
       .map((slot) => slot.extension);
-    return { slots, missing, complete: missing.length === 0 };
+    return { slots: filled, missing, complete: missing.length === 0 };
   }
 
   return {
@@ -91,12 +93,16 @@ export function isSupportedLocalRuntimeFileName(name) {
   return SUPPORTED_EXTENSIONS.has(localFileExtension(name));
 }
 
-function scanLocalRuntimeFiles(files) {
+function supportedExtensions(slots) {
+  return new Set(slots.map((slot) => slot.extension));
+}
+
+function scanLocalRuntimeFiles(files, supported = SUPPORTED_EXTENSIONS) {
   const byExtension = new Map();
   let ignored = 0;
   for (const file of files ?? []) {
     const extension = localFileExtension(file.name);
-    if (!SUPPORTED_EXTENSIONS.has(extension)) {
+    if (!supported.has(extension)) {
       ignored += 1;
       continue;
     }

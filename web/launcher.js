@@ -1,16 +1,27 @@
+import {
+  GAME_CATALOG,
+  defaultGameId,
+  describeGameFormats,
+  findGame,
+  gameStatusLabel,
+  selectableGames,
+} from "./game_catalog.js";
 import { collectDroppedRuntimeFiles } from "./local_file_drop.js";
 
 // Landing page and launcher window. Everything here is presentation: it never
 // touches the runtime, never reads file bytes and never talks to the network.
 
 const STAGE_STEPS = Object.freeze({
-  check: { mount: "current", boot: "todo", run: "todo" },
-  mount: { mount: "current", boot: "todo", run: "todo" },
-  boot: { mount: "done", boot: "current", run: "todo" },
-  ready: { mount: "done", boot: "done", run: "current" },
-  running: { mount: "done", boot: "done", run: "done" },
+  check: { game: "current", mount: "todo", boot: "todo", run: "todo" },
+  select: { game: "current", mount: "todo", boot: "todo", run: "todo" },
+  mount: { game: "done", mount: "current", boot: "todo", run: "todo" },
+  boot: { game: "done", mount: "done", boot: "current", run: "todo" },
+  ready: { game: "done", mount: "done", boot: "done", run: "current" },
+  running: { game: "done", mount: "done", boot: "done", run: "done" },
 });
 const BOOT_CONSOLE_MAX_LINES = 80;
+const REMEMBERED_GAME_KEY = "windows-game-web-runtime-target-v1";
+const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 
 export const ENVIRONMENT_CHECKS = Object.freeze([
   {
@@ -160,11 +171,18 @@ function createLauncher(doc) {
   const status = doc?.getElementById?.("local-file-status") ?? null;
   const consoleNode = doc?.getElementById?.("boot-console") ?? null;
   const pickButtons = root ? [...root.querySelectorAll("[data-pick]")] : [];
+  const gameList = doc?.getElementById?.("game-list") ?? null;
+  const gameNextButton = doc?.getElementById?.("game-next-button") ?? null;
+  const gameChangeButton = doc?.getElementById?.("game-change-button") ?? null;
+  const slotList = doc?.getElementById?.("runtime-slot-list") ?? null;
   const buildId = readBuildId(doc);
 
   let stage = "check";
   let pickersEnabled = false;
   let filesHandler = null;
+  let gameSelectionEnabled = false;
+  let gameChosenHandler = null;
+  let selectedGameId = null;
   let lastProgressLabel = null;
   let clockTimer = null;
 
@@ -193,7 +211,7 @@ function createLauncher(doc) {
 
   function setPickersEnabled(enabled) {
     pickersEnabled = Boolean(enabled);
-    for (const control of [fileInput, folderInput, ...pickButtons]) {
+    for (const control of [fileInput, folderInput, gameChangeButton, ...pickButtons]) {
       if (control) {
         control.disabled = !pickersEnabled;
       }
@@ -210,6 +228,141 @@ function createLauncher(doc) {
     status.dataset.state = state;
     status.textContent = text;
   }
+
+  // ── Game selection ──────────────────────────────────────────────────
+
+  function renderGames() {
+    if (!gameList || !doc) {
+      return;
+    }
+    selectedGameId = defaultGameId(readRememberedGame(doc));
+    gameList.replaceChildren(
+      ...GAME_CATALOG.map((game) => gameOption(doc, game, game.id === selectedGameId)),
+    );
+    if (!GAME_CATALOG.length) {
+      const empty = doc.createElement("p");
+      empty.className = "game-empty";
+      empty.textContent = "지금은 고를 수 있는 게임이 없습니다.";
+      gameList.append(empty);
+    }
+    syncGameControls();
+  }
+
+  function syncGameControls() {
+    for (const input of gameList?.querySelectorAll("input") ?? []) {
+      const game = findGame(input.value);
+      input.disabled = !gameSelectionEnabled || !game?.available;
+      input.checked = input.value === selectedGameId;
+      input.closest(".game-option")?.classList.toggle("is-selected", input.checked);
+    }
+    if (gameNextButton) {
+      gameNextButton.disabled = !gameSelectionEnabled || !findGame(selectedGameId)?.available;
+    }
+  }
+
+  function setGameSelectionEnabled(enabled) {
+    gameSelectionEnabled = Boolean(enabled);
+    syncGameControls();
+  }
+
+  function onGameChosen(handler) {
+    gameChosenHandler = handler;
+  }
+
+  function confirmGame() {
+    const game = findGame(selectedGameId);
+    if (!gameSelectionEnabled || !game?.available || !gameChosenHandler) {
+      return;
+    }
+    rememberGame(doc, game.id);
+    gameChosenHandler(game);
+    // The button that had focus is hidden now; hand focus to the next action.
+    pickButtons[0]?.focus?.({ preventScroll: true });
+  }
+
+  function reopenGameSelection() {
+    if (stage !== "mount" || !pickersEnabled) {
+      return;
+    }
+    setPickersEnabled(false);
+    setStage("select");
+    (gameList?.querySelector("input:checked") ?? gameNextButton)?.focus?.({ preventScroll: true });
+  }
+
+  function bindGamePicker() {
+    gameList?.addEventListener("change", (event) => {
+      if (event.target?.name === "runtime-game") {
+        selectedGameId = event.target.value;
+        syncGameControls();
+      }
+    });
+    gameList?.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && event.target?.name === "runtime-game") {
+        event.preventDefault();
+        confirmGame();
+      }
+    });
+    gameList?.addEventListener("dblclick", (event) => {
+      const option = event.target?.closest?.(".game-option");
+      if (option?.querySelector("input:checked")) {
+        confirmGame();
+      }
+    });
+    gameNextButton?.addEventListener("click", confirmGame);
+    gameChangeButton?.addEventListener("click", reopenGameSelection);
+  }
+
+  /** Shows the chosen game above the drop zone and lays out its file slots. */
+  function showTarget(game) {
+    if (!root || !doc || !game) {
+      return;
+    }
+    const title = root.querySelector("[data-target-title]");
+    const badge = root.querySelector("[data-target-status]");
+    if (title) {
+      title.textContent = game.title;
+    }
+    if (badge) {
+      badge.textContent = gameStatusLabel(game);
+      badge.dataset.status = game.status;
+    }
+    const accept = game.files.map((file) => file.extension).join(",");
+    for (const input of [fileInput, folderInput]) {
+      input?.setAttribute("accept", accept);
+    }
+    slotList?.replaceChildren(...game.files.map((file) => slotRow(doc, file)));
+    const help = doc.getElementById("runtime-files-help");
+    if (help) {
+      const required = game.files.filter((file) => file.required).length;
+      help.textContent =
+        `필수 ${required}개가 모두 채워지면 바로 부팅합니다. 여러 번에 나눠 넣어도 됩니다. ${game.fileNote ?? ""}`.trim();
+    }
+  }
+
+  function renderCatalogSummary() {
+    const selectable = selectableGames();
+    for (const node of doc.querySelectorAll("[data-catalog-count]")) {
+      node.textContent = String(selectable.length);
+    }
+    const list = doc.getElementById("compat-games");
+    if (list) {
+      list.replaceChildren(
+        ...GAME_CATALOG.map((game) => {
+          const item = doc.createElement("li");
+          const name = doc.createElement("span");
+          name.className = "compat-game-title";
+          name.textContent = game.title;
+          const badge = doc.createElement("span");
+          badge.className = "compat-game-status";
+          badge.textContent = gameStatusLabel(game);
+          item.append(name, badge);
+          return item;
+        }),
+      );
+    }
+  }
+
+  // ── Files ───────────────────────────────────────────────────────────
 
   function renderSlots(snapshot) {
     if (!root) {
@@ -411,6 +564,9 @@ function createLauncher(doc) {
         buildNode.textContent = `build ${buildId}`;
       }
       setStage("check");
+      renderGames();
+      renderCatalogSummary();
+      bindGamePicker();
       bindPickers();
       bindDropTarget();
       startClock();
@@ -425,12 +581,98 @@ function createLauncher(doc) {
     stage: () => stage,
     setStage,
     setPickersEnabled,
+    setGameSelectionEnabled,
+    onGameChosen,
+    showTarget,
     setFileStatus,
     renderSlots,
     log,
     logProgress,
     onFiles,
   };
+}
+
+function gameOption(doc, game, selected) {
+  const option = doc.createElement("label");
+  option.className = "game-option";
+  option.dataset.game = game.id;
+  option.dataset.available = String(Boolean(game.available));
+
+  const input = doc.createElement("input");
+  input.type = "radio";
+  input.name = "runtime-game";
+  input.value = game.id;
+  input.checked = selected;
+  input.disabled = true;
+
+  const icon = doc.createElementNS(SVG_NAMESPACE, "svg");
+  icon.setAttribute("class", "game-icon");
+  icon.setAttribute("aria-hidden", "true");
+  const use = doc.createElementNS(SVG_NAMESPACE, "use");
+  use.setAttribute("href", "#icon-brand");
+  icon.append(use);
+
+  const main = doc.createElement("span");
+  main.className = "game-main";
+  const title = doc.createElement("span");
+  title.className = "game-title";
+  title.textContent = game.title;
+  const meta = doc.createElement("span");
+  meta.className = "game-meta";
+  const formats = describeGameFormats(game);
+  meta.textContent = [
+    game.platform,
+    [...formats.required, ...formats.optional.map((name) => `+${name}`)].join(" "),
+  ].filter(Boolean).join(" · ");
+  main.append(title, meta);
+
+  const badge = doc.createElement("span");
+  badge.className = "game-badge";
+  badge.dataset.status = game.available ? game.status : "planned";
+  badge.textContent = gameStatusLabel(game);
+
+  option.append(input, icon, main, badge);
+  return option;
+}
+
+function slotRow(doc, file) {
+  const row = doc.createElement("li");
+  row.className = file.required ? "slot" : "slot is-optional";
+  row.dataset.slot = file.extension;
+  row.dataset.state = "empty";
+
+  const check = doc.createElement("span");
+  check.className = "slot-check";
+  check.setAttribute("aria-hidden", "true");
+  const extension = doc.createElement("span");
+  extension.className = "slot-ext";
+  extension.textContent = file.extension.slice(1).toUpperCase();
+  const role = doc.createElement("span");
+  role.className = "slot-role";
+  role.textContent = file.role;
+  const name = doc.createElement("span");
+  name.className = "slot-file";
+  name.dataset.slotFile = "";
+  name.textContent = file.required ? "필수" : "선택";
+
+  row.append(check, extension, role, name);
+  return row;
+}
+
+function readRememberedGame(doc) {
+  try {
+    return doc.defaultView?.localStorage?.getItem(REMEMBERED_GAME_KEY) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function rememberGame(doc, id) {
+  try {
+    doc.defaultView?.localStorage?.setItem(REMEMBERED_GAME_KEY, id);
+  } catch {
+    // Private modes may refuse storage; the choice is then asked again.
+  }
 }
 
 function environmentItem(doc, result) {
